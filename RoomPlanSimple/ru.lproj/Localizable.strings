@@ -18,10 +18,10 @@
 
 // MARK: - Home Screen
 "home.title" = "RoomPlan";
-"home.header" = "3D сканер комнат";
-"home.newScan.title" = "Новое сканирование";
+"home.header" = "3D-сканер комнат";
+"home.newScan.title" = "Сканировать комнату";
 "home.newScan.subtitle" = "Сканировать комнату с LiDAR";
-"home.newScan.noLidar" = "Требуется LiDAR • Просмотр сохранённых комнат";
+"home.newScan.noLidar" = "Для сканирования нужно устройство с LiDAR.";
 "home.savedRooms.title" = "Сохранённые комнаты";
 "home.savedRooms.subtitle" = "Просмотр и управление сканами";
 "home.savedRooms.count" = "Сохранено: %d %@";
@@ -36,8 +36,8 @@
 // MARK: - Features List
 "feature.3dCapture.title" = "3D захват комнаты";
 "feature.3dCapture.description" = "Сканирование с LiDAR";
-"feature.wifiHeatmap.title" = "Карта WiFi";
-"feature.wifiHeatmap.description" = "Отслеживание силы сигнала";
+"feature.wifiHeatmap.title" = "Демо Wi-Fi";
+"feature.wifiHeatmap.description" = "Карта показывает расчётное покрытие от условного роутера в начале маршрута. Приложение не измеряет сигнал вашей сети и не использует геолокацию.";
 "feature.photoCapture.title" = "Фото";
 "feature.photoCapture.description" = "Съёмка во время сканирования";
 "feature.export.title" = "Экспорт";
@@ -49,7 +49,7 @@
 "scan.title" = "Сканирование";
 "scan.preparing" = "Подготовка камеры...";
 "scan.instructions" = "Наведите устройство на комнату и медленно перемещайтесь";
-"scan.wifiTracking" = "Отслеживание WiFi";
+"scan.wifiTracking" = "Демо Wi-Fi";
 "scan.photosTaken" = "Фото: %d";
 "scan.duration" = "Длительность: %@";
 "scan.done" = "Готово";
@@ -102,23 +102,23 @@
 "savedRooms.deleteSelected" = "Удалить";
 "savedRooms.exportSelected" = "Экспорт";
 "savedRooms.deleteSelected.title" = "Удалить выбранные комнаты?";
-"savedRooms.deleteSelected.message" = "Это навсегда удалит %d выбранные комнаты.";
+"savedRooms.deleteSelected.message" = "Будут удалены все выбранные комнаты (%d). Отменить это действие нельзя.";
 
 // MARK: - Room Viewer
 "viewer.title" = "Детали комнаты";
 "viewer.mode.info" = "Инфо";
-"viewer.mode.3d" = "3D модель";
-"viewer.mode.floorPlan" = "План этажа";
-"viewer.mode.wifi" = "Карта WiFi";
+"viewer.mode.3d" = "3D-модель";
+"viewer.mode.floorPlan" = "План";
+"viewer.mode.wifi" = "Демо Wi-Fi";
 "viewer.mode.photos" = "Фото";
 "viewer.export" = "Экспорт";
 "viewer.noFloorPlan" = "План недоступен";
-"viewer.no3DModel" = "3D модель недоступна";
+"viewer.no3DModel" = "3D-модель недоступна";
 "viewer.noWifiData" = "Нет данных WiFi для этого скана";
-"viewer.floorPlanHint" = "Сжимайте для масштаба • Тяните для перемещения";
-"viewer.model3DHint" = "Тяните для поворота • Сжимайте для масштаба • Два пальца для перемещения";
+"viewer.floorPlanHint" = "Два пальца меняют масштаб. Двойное касание сбрасывает вид.";
+"viewer.model3DHint" = "Вращайте модель пальцем. Разведите два пальца, чтобы приблизить.";
 "viewer.photosPlaceholder" = "Фото, сделанные во время сканирования";
-"viewer.wifiSamplesCount" = "Карта WiFi: собрано %d образцов";
+"viewer.wifiSamplesCount" = "Демо Wi-Fi · точек на карте %d";
 "viewer.info.name" = "Название";
 "viewer.info.date" = "Дата";
 "viewer.info.dimensions" = "Размеры";
@@ -131,11 +131,11 @@
 // MARK: - Export
 "export.title" = "Экспорт комнаты";
 "export.format" = "Формат";
-"export.usdz" = "USDZ (3D модель)";
+"export.usdz" = "USDZ (3D-модель)";
 "export.usdz.parametric" = "USDZ Параметрический";
 "export.usdz.textured" = "USDZ Текстурированный";
 "export.usdz.mesh" = "USDZ Сетка";
-"export.obj" = "OBJ (3D модель)";
+"export.obj" = "OBJ (3D-модель)";
 "export.stl" = "STL (3D печать)";
 "export.dxf" = "DXF (CAD план)";
 "export.svg" = "SVG (векторный план)";
@@ -144,7 +144,7 @@
 "export.png" = "PNG (изображение)";
 "export.chooseExport" = "Выберите экспорт";
 "export.floorPlanImage" = "Изображение плана этажа";
-"export.both" = "3D модель и план этажа";
+"export.both" = "3D-модель и план этажа";
 "export.processing" = "Экспорт...";
 "export.success" = "Экспорт завершён";
 "export.error" = "Ошибка экспорта";
@@ -154,10 +154,10 @@
 "export.chooseFormat" = "Выберите формат экспорта";
 "export.toICloud" = "Экспорт в iCloud Drive";
 "export.allToICloud" = "Экспортировать всё в iCloud Drive";
-"export.toICloudMessage" = "Все сохранённые комнаты будут скопированы в iCloud Drive и будут видны в Finder на Mac.\n\nРасположение: iCloud Drive → RoomPlanExport";
+"export.toICloudMessage" = "Скопировать все сканы, фотографии, заметки и данные демо Wi-Fi в папку RoomPlanExport на iCloud Drive?";
 "export.copyingToICloud" = "Копирование комнат в iCloud Drive";
 "export.iCloudComplete" = "Экспорт завершён";
-"export.iCloudCompleteMessage" = "Экспортировано комнат: %d в:\niCloud Drive → RoomPlanExport\n\nФайлы скоро синхронизируются с вашим Mac.";
+"export.iCloudCompleteMessage" = "Комнат скопировано в папку RoomPlanExport — %d.";
 "export.tryAgain" = "Повторить";
 "export.pngImage" = "Изображение PNG";
 "export.svgVector" = "SVG (Векторная графика)";
@@ -175,8 +175,8 @@
 "settings.saving" = "Сохранение";
 "settings.language" = "Язык";
 "settings.about" = "О программе";
-"settings.wifiTracking.title" = "WiFi по умолчанию";
-"settings.wifiTracking.subtitle" = "Автоматически включать отслеживание WiFi";
+"settings.wifiTracking.title" = "Демо Wi-Fi";
+"settings.wifiTracking.subtitle" = "Моделировать покрытие при сканировании без замера сигнала.";
 "settings.autoSave.title" = "Автосохранение";
 "settings.autoSave.subtitle" = "Автоматически сохранять сканы";
 "settings.icloud.title" = "Синхронизация iCloud";
@@ -207,12 +207,11 @@
 
 // MARK: - Alerts
 "alert.unsupportedDevice.title" = "Сканирование недоступно";
-"alert.unsupportedDevice.message" = "На этом устройстве нет LiDAR для 3D сканирования.\n\nВы можете:\n• Просматривать комнаты с других устройств\n• Использовать синхронизацию iCloud\n• Просматривать 3D модели и планы";
+"alert.unsupportedDevice.message" = "На этом устройстве нет LiDAR для 3D-сканирования.\n\nВы можете:\n• Просматривать комнаты с других устройств\n• Использовать синхронизацию iCloud\n• Просматривать 3D модели и планы";
 "alert.scanningUnavailable" = "Невозможно начать сканирование";
 
 // MARK: - Permissions
-"NSCameraUsageDescription" = "Приложению требуется доступ к камере для использования LiDAR сканера. Это используется для создания модели вашей комнаты. Изображения и данные LiDAR используются только для этой цели и не сохраняются.";
-"NSLocationWhenInUseUsageDescription" = "Доступ к геолокации требуется для отслеживания силы сигнала WiFi во время сканирования. Это позволяет создать карту покрытия WiFi. Данные о местоположении используются только локально и не передаются.";
+"NSCameraUsageDescription" = "Камера нужна для сканирования комнат и съёмки фото. Сканы и фото сохраняются на устройстве, а при включённой синхронизации — в iCloud.";
 
 // MARK: - Floor Plan
 "floorPlan.title" = "План этажа";
@@ -223,15 +222,15 @@
 "floorPlan.error" = "Ошибка создания плана";
 
 // MARK: - WiFi Heatmap
-"wifi.title" = "Карта WiFi";
+"wifi.title" = "Демо Wi-Fi";
 "wifi.signalStrength" = "Сила сигнала";
 "wifi.excellent" = "Отлично";
 "wifi.good" = "Хорошо";
 "wifi.fair" = "Удовлетворительно";
 "wifi.poor" = "Слабо";
 "wifi.noData" = "Нет данных WiFi";
-"wifi.trackingTitle" = "Отслеживание сигнала WiFi";
-"wifi.trackingMessage" = "Для отслеживания силы сигнала WiFi во время сканирования приложению требуется разрешение на определение местоположения. Эти данные хранятся локально и не передаются.";
+"wifi.trackingTitle" = "Демо Wi-Fi";
+"wifi.trackingMessage" = "Карта показывает расчётное покрытие от условного роутера в начале маршрута. Приложение не измеряет сигнал вашей сети и не использует геолокацию.";
 "wifi.enable" = "Включить";
 "wifi.samples" = "%d образцов";
 
@@ -239,8 +238,8 @@
 "onboarding.welcome" = "Добро пожаловать в RoomPlan";
 "onboarding.feature1.title" = "Сканируйте комнаты в 3D";
 "onboarding.feature1.description" = "Используйте LiDAR для создания точных 3D моделей";
-"onboarding.feature2.title" = "Отслеживайте WiFi";
-"onboarding.feature2.description" = "Создавайте карты покрытия WiFi";
+"onboarding.feature2.title" = "Демо Wi-Fi";
+"onboarding.feature2.description" = "Карта показывает расчётное покрытие от условного роутера в начале маршрута. Приложение не измеряет сигнал вашей сети и не использует геолокацию.";
 "onboarding.feature3.title" = "Экспорт и обмен";
 "onboarding.feature3.description" = "Экспортируйте в различные форматы";
 "onboarding.getStarted" = "Начать";
@@ -262,23 +261,22 @@
 "roomType.livingRoom" = "Гостиная";
 "roomType.diningRoom" = "Столовая";
 "roomType.office" = "Офис";
-"roomType.unknown" = "Неизвестно";
-"export.complete" = "Полный экспорт (Все данные)";
+"roomType.unknown" = "Комната";
 
 // MARK: - Справка Содержание
 "help.tips" = "Профессиональные советы";
-"help.gettingStarted.content" = "Это приложение использует LiDAR-сканер вашего устройства для создания точных 3D-моделей комнат.\n\nТребования для сканирования:\n• iPhone 12 Pro или новее\n• iPad Pro (2020 или новее)\n• iOS 16.0 или новее\n\nПримечание: Вы можете просматривать сохраненные комнаты на любом устройстве, даже без LiDAR! Используйте iCloud для синхронизации комнат между устройствами.";
+"help.gettingStarted.content" = "Для сканирования нужен iPhone или iPad с LiDAR и iOS или iPadOS 18.6 и новее. Без LiDAR можно открыть пример комнаты и просматривать сканы из iCloud.";
 "help.icloudSetup.content" = "Включите синхронизацию iCloud для доступа к сохраненным комнатам на всех ваших устройствах - даже тех, у которых нет LiDAR!\n\nКак включить:\n1. Перейдите в Настройки (значок шестеренки)\n2. Включите \"Синхронизация iCloud\"\n3. Ваши комнаты будут автоматически синхронизированы\n\nТребования:\n• Вход в iCloud в настройках iOS\n• iCloud Drive включен\n• Подключение к Интернету\n\nПреимущества:\n• Доступ к сканированиям с устройств без LiDAR\n• Автоматическое резервное копирование сканов\n• Обмен комнатами между iPhone и iPad\n• Просмотр 3D-моделей в любом месте";
-"help.scanning.content" = "1. Нажмите \"Начать новое сканирование\" на главном экране\n2. Направьте устройство на угол комнаты\n3. Медленно двигайтесь вдоль каждой стены, держа стену в поле зрения\n4. Отсканируйте все стены, окна, двери и проемы\n5. Включите мебель и объекты, которые хотите захватить\n6. Наблюдайте за предпросмотром внизу, чтобы видеть прогресс\n7. Нажмите \"Готово\", когда комната будет выглядеть полной\n\nСоветы для лучших результатов:\n• Держите устройство вертикально\n• Двигайтесь медленно и равномерно\n• Обеспечьте хорошее освещение\n• Отсканируйте каждую стену хотя бы раз\n• Приближайтесь к деталям, которые хотите захватить";
+"help.scanning.content" = "1. Нажмите «Сканировать комнату» на главном экране\n2. Направьте устройство на угол комнаты\n3. Медленно двигайтесь вдоль каждой стены, держа стену в поле зрения\n4. Отсканируйте все стены, окна, двери и проемы\n5. Включите мебель и объекты, которые хотите захватить\n6. Наблюдайте за предпросмотром внизу, чтобы видеть прогресс\n7. Нажмите \"Готово\", когда комната будет выглядеть полной\n\nСоветы для лучших результатов:\n• Держите устройство вертикально\n• Двигайтесь медленно и равномерно\n• Обеспечьте хорошее освещение\n• Отсканируйте каждую стену хотя бы раз\n• Приближайтесь к деталям, которые хотите захватить";
 "help.exporting.content" = "После завершения сканирования вы можете экспортировать его в нескольких форматах:\n\nФорматы 3D-модели:\n• USDZ - Лучше для устройств Apple, AR Quick Look\n• OBJ - Универсальный 3D формат для ПО моделирования\n• STL - Для приложений 3D-печати\n\nФорматы плана этажа:\n• PNG - Изображение для быстрого обмена\n• SVG - Векторный формат для графического дизайна\n• DXF - CAD формат для архитекторов/дизайнеров\n\nДля экспорта:\n1. Завершите сканирование или откройте сохраненную комнату\n2. Нажмите кнопку экспорта\n3. Выберите формат\n4. Поделитесь через AirDrop, email или сохраните в Файлы\n\nВсе измерения включены в экспортированные файлы.";
 "help.feature.3d.title" = "3D захват комнаты";
 "help.feature.3d.description" = "Создавайте точные 3D модели с технологией LiDAR. Приложение автоматически определяет стены, окна, двери и мебель.";
-"help.feature.wifi.title" = "WiFi тепловая карта";
-"help.feature.wifi.description" = "Включите отслеживание WiFi во время сканирования для создания тепловой карты силы сигнала. Идеально для планирования размещения роутера. Требуется разрешение на определение местоположения.";
+"help.feature.wifi.title" = "Демо Wi-Fi";
+"help.feature.wifi.description" = "Карта показывает расчётное покрытие от условного роутера в начале маршрута. Приложение не измеряет сигнал вашей сети и не использует геолокацию.";
 "help.feature.photo.title" = "Захват фото";
-"help.feature.photo.description" = "Делайте фотографии во время сканирования для документирования пространства. Фотографии сохраняются вместе со сканом и отображаются на плане этажа.";
+"help.feature.photo.description" = "Снимайте фото во время сканирования. Откройте сохранённую комнату, чтобы их посмотреть.";
 "help.feature.export.title" = "Множественные форматы экспорта";
-"help.feature.export.description" = "Экспортируйте сканирования в различных форматах:\n• USDZ - 3D модель для AR/Просмотра\n• OBJ - 3D модель для CAD ПО\n• STL - 3D модель для 3D-печати\n• DXF - План для CAD\n• SVG - Векторный план\n• PNG - Изображение плана";
+"help.feature.export.description" = "Экспортируйте сканирования в различных форматах:\n• USDZ - 3D-модель для AR/Просмотра\n• OBJ - 3D-модель для CAD ПО\n• STL - 3D-модель для 3D-печати\n• DXF - План для CAD\n• SVG - Векторный план\n• PNG - Изображение плана";
 "help.feature.icloud.title" = "Синхронизация iCloud (опционально)";
 "help.feature.icloud.description" = "Включите в Настройках для синхронизации сканов на всех устройствах. При включении сканы хранятся в iCloud Drive и доступны на всех устройствах, подключенных к вашему Apple ID.";
 "help.tip.lighting.title" = "Освещение - это ключ";
@@ -297,8 +295,8 @@
 "help.trouble.poorQuality.description" = "Попробуйте эти исправления:\n• Улучшите освещение комнаты\n• Двигайтесь медленнее\n• Подойдите ближе к стенам и объектам\n• Отсканируйте каждую стену несколько раз\n• Очистите препятствия с объектива камеры";
 "help.trouble.disappeared.title" = "Сканы исчезли";
 "help.trouble.disappeared.description" = "Если сканы отсутствуют после обновления приложения:\n• Проверьте Настройки → Синхронизация iCloud\n• Сканы теперь хранятся в Application Support\n• Старые сканы могут быть в папке Documents";
-"help.trouble.wifi.title" = "WiFi тепловая карта не работает";
-"help.trouble.wifi.description" = "Отслеживание WiFi требует:\n• Разрешение местоположения (Настройки → Конфиденциальность → Службы геолокации)\n• WiFi включен на устройстве\n• Подключено к WiFi сети\n• Включено на экране сканирования или в Настройках";
+"help.trouble.wifi.title" = "Как устроено демо Wi-Fi?";
+"help.trouble.wifi.description" = "Карта показывает расчётное покрытие от условного роутера в начале маршрута. Приложение не измеряет сигнал вашей сети и не использует геолокацию.";
 
 // MARK: - Object Types
 "object.bed" = "Кровать";
@@ -325,3 +323,23 @@
 
 // MARK: - Floor Plan Export
 "floorPlan.export" = "Экспорт плана этажа";
+
+// MARK: - Library and viewer
+"home.example" = "Пример комнаты";
+"home.library" = "Мои комнаты";
+"home.all" = "Все";
+"home.scanGuide" = "Как сканировать комнату";
+"floorPlan.labels" = "Подписи";
+"stats.height" = "Высота";
+"stats.wallArea" = "Площадь стен";
+"stats.volume" = "Объём";
+"stats.openingCount" = "Проёмы";
+"scan.discardTitle" = "Удалить несохранённый скан?";
+"scan.discard" = "Удалить";
+"scan.photoFailed" = "Не удалось сохранить фото";
+"library.notes" = "Заметки";
+"library.noResults" = "Ничего не найдено";
+"viewer.reset" = "Вернуть исходный ракурс";
+"wifi.demo" = "Демо";
+"home.openFile" = "Открыть модель USDZ";
+"home.fileHint" = "Выберите 3D-модель в «Файлах».";

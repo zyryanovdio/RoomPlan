@@ -4,8 +4,6 @@
 <dict>
     <key>method</key>
     <string>app-store-connect</string>
-    <key>teamID</key>
-    <string>U4GT5CZ7J7</string>
     <key>signingStyle</key>
     <string>automatic</string>
     <key>uploadSymbols</key>

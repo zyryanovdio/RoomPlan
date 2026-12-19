@@ -43,12 +43,13 @@ final class PhotoCaptureManager: NSObject, @unchecked Sendable {
     }
 
     /// Add a photo (captured as screenshot from RoomCaptureView)
-    func addPhoto(_ image: UIImage) {
-        if let photo = savePhotoToDisk(image) {
-            lock.lock()
-            capturedPhotos.append(photo)
-            lock.unlock()
-        }
+    @discardableResult
+    func addPhoto(_ image: UIImage) -> Bool {
+        guard let photo = savePhotoToDisk(image) else { return false }
+        lock.lock()
+        capturedPhotos.append(photo)
+        lock.unlock()
+        return true
     }
 
     /// Get all captured photos
@@ -81,26 +82,29 @@ final class PhotoCaptureManager: NSObject, @unchecked Sendable {
 
     /// Copy photos to a permanent directory for a saved room
     func copyPhotos(to directory: URL) throws -> [CapturedPhoto] {
+        // Keep the temporary files alive until all copies have finished.
         lock.lock()
-        let photos = capturedPhotos
-        lock.unlock()
+        defer { lock.unlock() }
 
         // Create photos subdirectory
         let photosDir = directory.appendingPathComponent("photos")
         try FileManager.default.createDirectory(at: photosDir, withIntermediateDirectories: true)
 
         // Copy each photo from temp to permanent location
-        for photo in photos {
+        for photo in capturedPhotos {
             let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(photo.fileName)
             let destURL = photosDir.appendingPathComponent(photo.fileName)
-            try? FileManager.default.copyItem(at: tempURL, to: destURL)
+            try FileManager.default.copyItem(at: tempURL, to: destURL)
         }
 
-        return photos
+        return capturedPhotos
     }
 
     /// Load a photo image by filename from directory
     static func loadPhoto(fileName: String, from directory: URL) -> UIImage? {
+        guard !fileName.isEmpty, fileName != ".", fileName != "..", !fileName.contains("/") else {
+            return nil
+        }
         // Try photos subdirectory first
         let photosURL = directory.appendingPathComponent("photos").appendingPathComponent(fileName)
         if let data = try? Data(contentsOf: photosURL) {
@@ -114,6 +118,8 @@ final class PhotoCaptureManager: NSObject, @unchecked Sendable {
 
     /// Get thumbnail images for display
     func getThumbnails(maxCount: Int = 4, size: CGSize = CGSize(width: 80, height: 80)) -> [UIImage] {
+        guard maxCount > 0, size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else { return [] }
         lock.lock()
         let photos = Array(capturedPhotos.prefix(maxCount))
         lock.unlock()
@@ -146,12 +152,15 @@ final class PhotoCaptureManager: NSObject, @unchecked Sendable {
         guard let data = image.jpegData(compressionQuality: 0.8) else { return nil }
 
         do {
-            try data.write(to: tempURL)
+            try data.write(to: tempURL, options: .atomic)
             let photo = CapturedPhoto(id: id, timestamp: Date(), fileName: fileName)
             return photo
         } catch {
-            print("Failed to save photo: \(error)")
             return nil
         }
+    }
+
+    deinit {
+        clearPhotos()
     }
 }

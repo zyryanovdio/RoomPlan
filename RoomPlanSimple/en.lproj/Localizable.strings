@@ -19,9 +19,9 @@
 // MARK: - Home Screen
 "home.title" = "RoomPlan";
 "home.header" = "3D Room Scanner";
-"home.newScan.title" = "Start New Scan";
+"home.newScan.title" = "Scan a room";
 "home.newScan.subtitle" = "Scan a room with LiDAR";
-"home.newScan.noLidar" = "Requires LiDAR scanner • View saved rooms instead";
+"home.newScan.noLidar" = "Scanning requires a device with LiDAR.";
 "home.savedRooms.title" = "Saved Rooms";
 "home.savedRooms.subtitle" = "View and manage your scans";
 "home.savedRooms.count" = "%d saved %@";
@@ -36,8 +36,8 @@
 // MARK: - Features List
 "feature.3dCapture.title" = "3D Room Capture";
 "feature.3dCapture.description" = "LiDAR-powered room scanning";
-"feature.wifiHeatmap.title" = "WiFi Heatmap";
-"feature.wifiHeatmap.description" = "Track signal strength throughout the room";
+"feature.wifiHeatmap.title" = "Wi-Fi demo";
+"feature.wifiHeatmap.description" = "The heatmap simulates a router near your starting point. It does not measure your network or use location services.";
 "feature.photoCapture.title" = "Photo Capture";
 "feature.photoCapture.description" = "Take photos during scanning";
 "feature.export.title" = "Multiple Exports";
@@ -49,7 +49,7 @@
 "scan.title" = "Scanning";
 "scan.preparing" = "Preparing camera...";
 "scan.instructions" = "Point your device at the room and move slowly";
-"scan.wifiTracking" = "WiFi Tracking";
+"scan.wifiTracking" = "Wi-Fi demo";
 "scan.photosTaken" = "%d Photos";
 "scan.duration" = "Duration: %@";
 "scan.done" = "Done";
@@ -108,17 +108,17 @@
 "viewer.title" = "Room Details";
 "viewer.mode.info" = "Info";
 "viewer.mode.3d" = "3D Model";
-"viewer.mode.floorPlan" = "Floor Plan";
-"viewer.mode.wifi" = "WiFi Heatmap";
+"viewer.mode.floorPlan" = "Floor plan";
+"viewer.mode.wifi" = "Wi-Fi demo";
 "viewer.mode.photos" = "Photos";
 "viewer.export" = "Export";
 "viewer.noFloorPlan" = "Floor plan not available";
 "viewer.no3DModel" = "3D model not available";
 "viewer.noWifiData" = "No WiFi data available for this scan";
-"viewer.floorPlanHint" = "Pinch to zoom • Drag to pan";
-"viewer.model3DHint" = "Drag to rotate • Pinch to zoom • Two-finger drag to pan";
+"viewer.floorPlanHint" = "Pinch to zoom. Double-tap to reset.";
+"viewer.model3DHint" = "Drag to rotate. Pinch to zoom.";
 "viewer.photosPlaceholder" = "Photos captured during scanning";
-"viewer.wifiSamplesCount" = "WiFi heatmap: %d samples collected";
+"viewer.wifiSamplesCount" = "Simulated Wi-Fi · %d points";
 "viewer.info.name" = "Name";
 "viewer.info.date" = "Date";
 "viewer.info.dimensions" = "Dimensions";
@@ -155,10 +155,10 @@
 "export.chooseFormat" = "Choose export format";
 "export.toICloud" = "Export to iCloud Drive";
 "export.allToICloud" = "Export All to iCloud Drive";
-"export.toICloudMessage" = "This will copy all your saved rooms to iCloud Drive where they'll be visible in Finder on Mac.\n\nLocation: iCloud Drive → RoomPlanExport";
+"export.toICloudMessage" = "Copy all scans, including photos, notes and any Wi-Fi demo data, to RoomPlanExport in iCloud Drive?";
 "export.copyingToICloud" = "Copying rooms to iCloud Drive";
 "export.iCloudComplete" = "Export Complete";
-"export.iCloudCompleteMessage" = "Exported %d rooms to:\niCloud Drive → RoomPlanExport\n\nFiles will sync to your Mac shortly.";
+"export.iCloudCompleteMessage" = "Copied %d rooms to the RoomPlanExport folder.";
 "export.tryAgain" = "Try Again";
 "export.pngImage" = "PNG Image";
 "export.svgVector" = "SVG (Vector Graphics)";
@@ -175,8 +175,8 @@
 "settings.saving" = "Saving";
 "settings.language" = "Language";
 "settings.about" = "About";
-"settings.wifiTracking.title" = "WiFi Tracking by Default";
-"settings.wifiTracking.subtitle" = "Automatically enable WiFi signal tracking when starting a scan";
+"settings.wifiTracking.title" = "Wi-Fi demo";
+"settings.wifiTracking.subtitle" = "Simulate coverage on new scans. No signal is measured.";
 "settings.autoSave.title" = "Auto-Save Scans";
 "settings.autoSave.subtitle" = "Automatically save completed scans to your library";
 "settings.icloud.title" = "iCloud Sync";
@@ -211,8 +211,7 @@
 "alert.scanningUnavailable" = "Unable to start scanning - RoomCaptureViewController not found in storyboard";
 
 // MARK: - Permissions (Info.plist)
-"NSCameraUsageDescription" = "This app requires access to your camera to use the LiDAR scanner. This is used to create a model of your room for planning purposes. Your camera images and LiDAR data are only used for this purpose and are not stored or shared.";
-"NSLocationWhenInUseUsageDescription" = "Location access is required to track WiFi signal strength during room scanning. This allows mapping WiFi coverage throughout the scanned space. Your location data is only used locally and is not shared.";
+"NSCameraUsageDescription" = "RoomPlan uses the camera to scan rooms and take photos. Scans and photos are saved on this device or in iCloud when sync is enabled.";
 
 // MARK: - Floor Plan
 "floorPlan.title" = "Floor Plan";
@@ -223,15 +222,15 @@
 "floorPlan.notFound" = "Floor plan image not found";
 
 // MARK: - WiFi Heatmap
-"wifi.title" = "WiFi Heatmap";
+"wifi.title" = "Wi-Fi demo";
 "wifi.signalStrength" = "Signal Strength";
 "wifi.excellent" = "Excellent";
 "wifi.good" = "Good";
 "wifi.fair" = "Fair";
 "wifi.poor" = "Poor";
 "wifi.noData" = "No WiFi data collected";
-"wifi.trackingTitle" = "WiFi Signal Tracking";
-"wifi.trackingMessage" = "To track WiFi signal strength during scanning, this app needs location permission. This data is stored locally and not shared.";
+"wifi.trackingTitle" = "Wi-Fi demo";
+"wifi.trackingMessage" = "The heatmap simulates a router near your starting point. It does not measure your network or use location services.";
 "wifi.enable" = "Enable";
 "wifi.samples" = "%d samples";
 
@@ -239,8 +238,8 @@
 "onboarding.welcome" = "Welcome to RoomPlan";
 "onboarding.feature1.title" = "Scan Rooms in 3D";
 "onboarding.feature1.description" = "Use your device's LiDAR scanner to create accurate 3D models of any room";
-"onboarding.feature2.title" = "Track WiFi Coverage";
-"onboarding.feature2.description" = "Map WiFi signal strength to optimize your network";
+"onboarding.feature2.title" = "Wi-Fi demo";
+"onboarding.feature2.description" = "The heatmap simulates a router near your starting point. It does not measure your network or use location services.";
 "onboarding.feature3.title" = "Export & Share";
 "onboarding.feature3.description" = "Export to multiple formats for design and planning software";
 "onboarding.getStarted" = "Get Started";
@@ -266,7 +265,7 @@
 
 // MARK: - Help Content
 "help.tips" = "Pro Tips";
-"help.gettingStarted.content" = "This app uses your device's LiDAR scanner to create accurate 3D models of rooms.\n\nRequirements for Scanning:\n• iPhone 12 Pro or later\n• iPad Pro (2020 or later)\n• iOS 16.0 or later\n\nNote: You can view saved rooms on any device, even without LiDAR! Use iCloud to sync rooms across devices.";
+"help.gettingStarted.content" = "To scan a room, use an iPhone or iPad with LiDAR and iOS or iPadOS 18.6 or later. On other devices, open the sample room or view saved scans from iCloud.";
 "help.icloudSetup.content" = "Enable iCloud sync to access your saved rooms on all your devices - even those without LiDAR!\n\nHow to Enable:\n1. Go to Settings (gear icon)\n2. Toggle \"iCloud Sync\" ON\n3. Your rooms will automatically sync\n\nRequirements:\n• Signed in to iCloud in iOS Settings\n• iCloud Drive enabled\n• Internet connection\n\nBenefits:\n• Access scans from non-LiDAR devices\n• Automatic backup of your scans\n• Share rooms across iPhone and iPad\n• View 3D models anywhere";
 "help.scanning.content" = "1. Tap \"Start New Scan\" on the home screen\n2. Point your device at a corner of the room\n3. Slowly move along each wall, keeping the wall in view\n4. Scan all walls, windows, doors, and openings\n5. Include furniture and objects you want to capture\n6. Watch the bottom preview to see your progress\n7. Tap \"Done\" when the room looks complete\n\nTips for Best Results:\n• Keep your device upright\n• Move slowly and steadily\n• Ensure good lighting\n• Scan each wall at least once\n• Get close to details you want captured";
 "help.exporting.content" = "After completing a scan, you can export it in multiple formats:\n\n3D Model Formats:\n• USDZ - Best for Apple devices, AR Quick Look\n• OBJ - Universal 3D format for modeling software\n• STL - For 3D printing applications\n\nFloor Plan Formats:\n• PNG - Image for quick sharing\n• SVG - Vector format for graphic design\n• DXF - CAD format for architects/designers\n\nTo export:\n1. Complete your scan or open a saved room\n2. Tap the export button\n3. Choose your format\n4. Share via AirDrop, email, or save to Files\n\nAll measurements are included in the exported files.";
@@ -274,10 +273,10 @@
 // Help Features
 "help.feature.3d.title" = "3D Room Capture";
 "help.feature.3d.description" = "Create accurate 3D models with LiDAR technology. The app automatically detects walls, windows, doors, and furniture.";
-"help.feature.wifi.title" = "WiFi Heatmap";
-"help.feature.wifi.description" = "Enable WiFi tracking during scanning to create a signal strength heatmap. Perfect for planning router placement. Requires location permission.";
+"help.feature.wifi.title" = "Wi-Fi demo";
+"help.feature.wifi.description" = "The heatmap simulates a router near your starting point. It does not measure your network or use location services.";
 "help.feature.photo.title" = "Photo Capture";
-"help.feature.photo.description" = "Take photos during scanning to document the space. Photos are saved with your scan and shown on the floor plan.";
+"help.feature.photo.description" = "Take photos while scanning. Open the saved room to browse them.";
 "help.feature.export.title" = "Multiple Export Formats";
 "help.feature.export.description" = "Export your scans in various formats:\n• USDZ - 3D model for AR/Preview\n• OBJ - 3D model for CAD software\n• STL - 3D model for 3D printing\n• DXF - Floor plan for CAD\n• SVG - Floor plan vector\n• PNG - Floor plan image";
 "help.feature.icloud.title" = "iCloud Sync (Optional)";
@@ -302,8 +301,8 @@
 "help.trouble.poorQuality.description" = "Try these fixes:\n• Improve room lighting\n• Move more slowly\n• Get closer to walls and objects\n• Scan each wall multiple times\n• Clear obstructions from camera lens";
 "help.trouble.disappeared.title" = "Scans Disappeared";
 "help.trouble.disappeared.description" = "If scans are missing after updating the app:\n• Check Settings → iCloud Sync\n• Scans are now stored in Application Support\n• Old scans may be in Documents folder";
-"help.trouble.wifi.title" = "WiFi Heatmap Not Working";
-"help.trouble.wifi.description" = "WiFi tracking requires:\n• Location permission (Settings → Privacy → Location)\n• WiFi enabled on device\n• Connected to a WiFi network\n• Toggle ON in scan screen or Settings";
+"help.trouble.wifi.title" = "How does the Wi-Fi demo work?";
+"help.trouble.wifi.description" = "The heatmap simulates a router near your starting point. It does not measure your network or use location services.";
 
 // MARK: - Object Types
 "object.bed" = "Bed";
@@ -330,3 +329,23 @@
 
 // MARK: - Floor Plan Export
 "floorPlan.export" = "Export Floor Plan";
+
+// MARK: - Library and viewer
+"home.example" = "Sample room";
+"home.library" = "My rooms";
+"home.all" = "See all";
+"home.scanGuide" = "How to scan a room";
+"floorPlan.labels" = "Labels";
+"stats.height" = "Height";
+"stats.wallArea" = "Wall area";
+"stats.volume" = "Volume";
+"stats.openingCount" = "Openings";
+"scan.discardTitle" = "Discard unsaved scan?";
+"scan.discard" = "Discard";
+"scan.photoFailed" = "Couldn’t save photo";
+"library.notes" = "Notes";
+"library.noResults" = "No matching rooms";
+"viewer.reset" = "Reset view";
+"wifi.demo" = "Demo";
+"home.openFile" = "Open a USDZ model";
+"home.fileHint" = "Preview a 3D file from Files.";

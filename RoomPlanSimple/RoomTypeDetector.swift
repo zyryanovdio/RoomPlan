@@ -219,6 +219,6 @@ final class RoomTypeDetector {
 
 extension RoomTypeDetector.RoomType {
     var localized: String {
-        NSLocalizedString(localizedKey, tableName: "Localizable", bundle: Bundle.main, value: rawValue, comment: "")
+        localizedKey.localized
     }
 }

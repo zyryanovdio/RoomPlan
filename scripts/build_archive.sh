@@ -24,8 +24,7 @@
 #
 ################################################################################
 
-set -e  # Exit on error
-set -u  # Exit on undefined variable
+set -euo pipefail
 
 # Colors for output
 RED='\033[0;31m'
@@ -66,10 +65,7 @@ if [ ! -d "${BUILD_DIR}" ]; then
     mkdir -p "${BUILD_DIR}"
 fi
 
-# Clean previous archives (optional - keep last 5)
-echo -e "${YELLOW}Cleaning old archives (keeping last 5)...${NC}"
-cd "${BUILD_DIR}"
-ls -t RoomPlanSimple*.xcarchive 2>/dev/null | tail -n +6 | xargs -I {} rm -rf {} 2>/dev/null || true
+# Always resolve the project from the script location.
 cd "${PROJECT_DIR}"
 
 # Clean build folder
@@ -86,21 +82,19 @@ echo -e "${BLUE}  Building Archive...${NC}"
 echo -e "${BLUE}════════════════════════════════════════════════════════${NC}"
 echo ""
 
-xcodebuild archive \
-    -scheme "${SCHEME}" \
-    -configuration "${CONFIGURATION}" \
-    -archivePath "${ARCHIVE_PATH_DATED}" \
-    -destination "generic/platform=iOS" \
-    -allowProvisioningUpdates \
-    | xcbeautify 2>/dev/null || xcodebuild archive \
-        -scheme "${SCHEME}" \
-        -configuration "${CONFIGURATION}" \
-        -archivePath "${ARCHIVE_PATH_DATED}" \
-        -destination "generic/platform=iOS" \
-        -allowProvisioningUpdates
+archive_args=(
+    archive -scheme "${SCHEME}" -configuration "${CONFIGURATION}"
+    -archivePath "${ARCHIVE_PATH_DATED}" -destination "generic/platform=iOS"
+    -allowProvisioningUpdates
+)
+if command -v xcbeautify >/dev/null 2>&1; then
+    xcodebuild "${archive_args[@]}" | xcbeautify
+else
+    xcodebuild "${archive_args[@]}"
+fi
 
 # Check if archive was created successfully
-if [ ! -d "${ARCHIVE_PATH_DATED}" ]; then
+if [ ! -d "${ARCHIVE_PATH_DATED}/Products/Applications/RoomPlanSimple.app" ]; then
     echo ""
     echo -e "${RED}════════════════════════════════════════════════════════${NC}"
     echo -e "${RED}  Archive Build Failed!${NC}"
@@ -109,8 +103,25 @@ if [ ! -d "${ARCHIVE_PATH_DATED}" ]; then
 fi
 
 # Create/update symlink to latest archive
-rm -f "${ARCHIVE_PATH}"
-ln -s "$(basename "${ARCHIVE_PATH_DATED}")" "${ARCHIVE_PATH}"
+if [[ -e "${ARCHIVE_PATH}" && ! -L "${ARCHIVE_PATH}" ]]; then
+    echo "Refusing to replace an existing non-symlink: ${ARCHIVE_PATH}" >&2
+    exit 1
+fi
+ln -sfn "$(basename "${ARCHIVE_PATH_DATED}")" "${ARCHIVE_PATH}"
+
+# Only rotate timestamped archives created by this script after a successful build.
+shopt -s nullglob
+archives=()
+for candidate in "${BUILD_DIR}"/RoomPlanSimple_*.xcarchive; do
+    if [[ -d "$candidate" && ! -L "$candidate" && "${candidate##*/}" =~ ^RoomPlanSimple_[0-9]{8}_[0-9]{6}\.xcarchive$ ]]; then
+        archives+=("$candidate")
+    fi
+done
+for ((index=0; index<${#archives[@]}-5; index++)); do
+    if [[ "${archives[index]}" != "${ARCHIVE_PATH_DATED}" ]]; then
+        rm -rf -- "${archives[index]}"
+    fi
+done
 
 # Get archive info
 ARCHIVE_SIZE=$(du -sh "${ARCHIVE_PATH_DATED}" | cut -f1)
@@ -160,16 +171,5 @@ echo -e "     - ${GREEN}Ad Hoc${NC} (for testing on registered devices)"
 echo -e "     - ${GREEN}Enterprise${NC} (if you have enterprise account)"
 echo -e "     - ${GREEN}Development${NC} (for debugging)"
 echo ""
-echo -e "${YELLOW}Or use command line:${NC}"
-echo ""
-echo -e "  ${BLUE}./scripts/export_ipa.sh${NC} (if you create this script)"
-echo ""
-echo -e "${BLUE}════════════════════════════════════════════════════════${NC}"
-echo ""
-
-# List all archives
 echo -e "${GREEN}Available archives in build directory:${NC}"
-ls -lh "${BUILD_DIR}"/*.xcarchive 2>/dev/null | awk '{print "  " $9 " (" $5 ")"}' || echo "  (none)"
-echo ""
-
-exit 0
+du -sh "${BUILD_DIR}"/RoomPlanSimple_*.xcarchive

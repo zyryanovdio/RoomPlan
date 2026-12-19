@@ -20,22 +20,27 @@ final class ScanStatisticsTests: XCTestCase {
     func testStatisticsSummaryWithWalls() {
         var stats = ScanStatistics()
         stats.wallCount = 4
-        XCTAssertTrue(stats.summary.contains("4 walls"))
+        XCTAssertEqual(stats.summary, L10n.SavedRooms.walls.localized(4))
     }
 
     func testStatisticsSummarySingular() {
         var stats = ScanStatistics()
         stats.wallCount = 1
         stats.doorCount = 1
-        XCTAssertTrue(stats.summary.contains("1 wall"))
-        XCTAssertTrue(stats.summary.contains("1 door"))
-        XCTAssertFalse(stats.summary.contains("walls"))
+        if L10n.SavedRooms.walls.localized(2) == "2 walls" {
+            XCTAssertEqual(stats.summary, "1 wall, 1 door")
+        } else {
+            XCTAssertTrue(stats.summary.contains(L10n.SavedRooms.walls.localized(1)))
+            XCTAssertTrue(stats.summary.contains(L10n.SavedRooms.doors.localized(1)))
+        }
     }
 
     func testStatisticsSummaryWithFloorArea() {
         var stats = ScanStatistics()
         stats.floorArea = 25.5
-        XCTAssertTrue(stats.summary.contains("25.5 m²"))
+        let expected = 25.5.formatted(.number.precision(.fractionLength(1)))
+        XCTAssertTrue(stats.summary.contains(expected), stats.summary)
+        XCTAssertEqual(stats.summary, L10n.SavedRooms.area.localized(stats.floorArea))
     }
 
     func testStatisticsSummaryMultipleElements() {
@@ -46,10 +51,10 @@ final class ScanStatisticsTests: XCTestCase {
         stats.objectCount = 5
 
         let summary = stats.summary
-        XCTAssertTrue(summary.contains("4 walls"))
-        XCTAssertTrue(summary.contains("2 doors"))
-        XCTAssertTrue(summary.contains("3 windows"))
-        XCTAssertTrue(summary.contains("5 objects"))
+        XCTAssertTrue(summary.contains(L10n.SavedRooms.walls.localized(4)))
+        XCTAssertTrue(summary.contains(L10n.SavedRooms.doors.localized(2)))
+        XCTAssertTrue(summary.contains(L10n.SavedRooms.windows.localized(3)))
+        XCTAssertTrue(summary.contains(L10n.SavedRooms.objects.localized(5)))
     }
 
     func testTotalElements() {

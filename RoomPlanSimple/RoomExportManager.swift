@@ -8,7 +8,6 @@ Manages export functionality for captured room data (Issue #14 refactoring).
 import UIKit
 import RoomPlan
 import ModelIO
-import SceneKit
 
 /// Handles room export operations and share sheet presentation
 @MainActor
@@ -32,19 +31,20 @@ final class RoomExportManager {
     func showExportOptions(
         statistics: ScanStatistics,
         onFloorPlan: @escaping () -> Void,
-        onSave: @escaping () -> Void,
+        onSave: (() -> Void)?,
         onExport: @escaping (ExportFormat) -> Void
     ) {
         let alert = UIAlertController(
             title: AppConstants.Strings.exportTitle,
-            message: "Detected: \(statistics.summary)\n\n\(AppConstants.Strings.exportMessage)",
+            message: "\(statistics.summary)\n\n\(AppConstants.Strings.exportMessage)",
             preferredStyle: .actionSheet
         )
 
-        // Save Room option
-        alert.addAction(UIAlertAction(title: L10n.Export.saveRoom.localized, style: .default) { _ in
-            onSave()
-        })
+        if let onSave {
+            alert.addAction(UIAlertAction(title: L10n.Export.saveRoom.localized, style: .default) { _ in
+                onSave()
+            })
+        }
 
         // View Floor Plan option
         alert.addAction(UIAlertAction(title: L10n.Export.viewFloorPlan.localized, style: .default) { _ in
@@ -59,10 +59,7 @@ final class RoomExportManager {
 
         alert.addAction(UIAlertAction(title: AppConstants.Strings.cancelButton, style: .cancel))
 
-        if let popover = alert.popoverPresentationController {
-            popover.sourceView = sourceView
-            popover.sourceRect = sourceView?.bounds ?? .zero
-        }
+        anchor(alert.popoverPresentationController)
 
         presentingViewController?.present(alert, animated: true)
     }
@@ -74,32 +71,33 @@ final class RoomExportManager {
         onError: @escaping (RoomCaptureError) -> Void
     ) {
         let fileName = "\(AppConstants.Export.filePrefix)_\(formatDate(Date())).\(format.fileExtension)"
-        let destinationURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-
-        // Clean up any existing file
-        try? FileManager.default.removeItem(at: destinationURL)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let destinationURL = directory.appendingPathComponent(fileName)
 
         do {
+            // Isolate ModelIO sidecars and temporary USDZ files for concurrent shares.
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             if format.isIfcExport {
                 // Generate IFC via Rust bimifc-writer from CapturedRoom data
                 let floorPlanData = FloorPlanData.from(results)
                 try IfcExportBridge.writeIFC(from: floorPlanData, to: destinationURL)
             } else if format.requiresConversion {
                 // First export to USDZ, then convert
-                let tempUSDZ = FileManager.default.temporaryDirectory.appendingPathComponent("temp_export.usdz")
-                try? FileManager.default.removeItem(at: tempUSDZ)
+                let tempUSDZ = directory.appendingPathComponent("source.usdz")
+                defer { try? FileManager.default.removeItem(at: tempUSDZ) }
                 try results.export(to: tempUSDZ, exportOptions: format.exportOption)
 
                 // Convert using ModelIO
                 try convertToFormat(from: tempUSDZ, to: destinationURL, format: format)
-
-                // Clean up temp file
-                try? FileManager.default.removeItem(at: tempUSDZ)
             } else {
                 try results.export(to: destinationURL, exportOptions: format.exportOption)
             }
+            guard let size = try destinationURL.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+                throw RoomCaptureError.noScanData
+            }
             presentShareSheet(for: destinationURL, onError: onError)
         } catch {
+            try? FileManager.default.removeItem(at: directory)
             onError(RoomCaptureError.exportFailed(underlying: error))
         }
     }
@@ -109,10 +107,9 @@ final class RoomExportManager {
         // Load USDZ with ModelIO
         let asset = MDLAsset(url: sourceURL)
 
-        // Check if format is supported
+        guard asset.count > 0 else { throw RoomCaptureError.noScanData }
         guard MDLAsset.canExportFileExtension(format.fileExtension) else {
-            throw NSError(domain: "RoomExportManager", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Format \(format.fileExtension) not supported"])
+            throw CocoaError(.fileWriteUnsupportedScheme)
         }
 
         // Export to target format
@@ -121,26 +118,42 @@ final class RoomExportManager {
 
     // MARK: - Private Methods
 
+    private func anchor(_ popover: UIPopoverPresentationController?) {
+        guard let popover else { return }
+        if let sourceView, sourceView.window != nil {
+            popover.sourceView = sourceView
+            popover.sourceRect = sourceView.bounds
+        } else if let view = presentingViewController?.view {
+            popover.sourceView = view
+            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+    }
+
     private func presentShareSheet(for url: URL, onError: @escaping (RoomCaptureError) -> Void) {
+        let directory = url.deletingLastPathComponent()
+        guard let presentingViewController else {
+            try? FileManager.default.removeItem(at: directory)
+            return
+        }
         let activityVC = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         activityVC.modalPresentationStyle = .popover
 
-        if let popover = activityVC.popoverPresentationController {
-            popover.sourceView = sourceView
-            popover.sourceRect = sourceView?.bounds ?? .zero
-        }
+        anchor(activityVC.popoverPresentationController)
 
         activityVC.completionWithItemsHandler = { _, _, _, error in
-            if let error = error {
+            try? FileManager.default.removeItem(at: directory)
+            if let error {
                 onError(RoomCaptureError.exportFailed(underlying: error))
             }
         }
 
-        presentingViewController?.present(activityVC, animated: true)
+        presentingViewController.present(activityVC, animated: true)
     }
 
     private func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = AppConstants.Export.dateFormat
         return formatter.string(from: date)
     }

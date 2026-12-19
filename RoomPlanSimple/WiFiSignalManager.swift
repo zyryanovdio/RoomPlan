@@ -2,15 +2,13 @@
 See LICENSE folder for this sample's licensing information.
 
 Abstract:
-Manages WiFi signal strength sampling during room scanning.
+Simulates Wi-Fi coverage along the camera path during room scanning.
 */
 
 import Foundation
-import CoreLocation
-import NetworkExtension
-import SystemConfiguration.CaptiveNetwork
+import simd
 
-/// Represents a single WiFi signal measurement at a specific location
+/// Retain the legacy identifiers for decoding old scans. New scans never read network details.
 struct WiFiSample: Codable, Sendable {
     let id: UUID
     let timestamp: Date
@@ -18,6 +16,7 @@ struct WiFiSample: Codable, Sendable {
     let bssid: String?
     let rssi: Int  // Signal strength in dBm (-30 excellent to -90 poor)
     let position: Position
+    var isSimulated: Bool?
 
     struct Position: Codable, Sendable {
         let x: Float
@@ -49,242 +48,56 @@ struct WiFiSample: Codable, Sendable {
     }
 }
 
-/// Manages WiFi signal sampling during room scanning
+/// A demonstration of the existing propagation model. No location or network access.
 @MainActor
-final class WiFiSignalManager: NSObject, ObservableObject {
+final class WiFiSignalManager {
+    private let model = RFPropagationModel()
+    private let samplingInterval: TimeInterval = 2
+    private var previousTimestamp: TimeInterval?
+    private var virtualRouter: SIMD3<Float>?
 
-    // MARK: - Published Properties
-
-    @Published var isEnabled: Bool = false
-    @Published var isAuthorized: Bool = false
-    @Published var currentRSSI: Int?
-    @Published var currentSSID: String?
-    @Published var sampleCount: Int = 0
-
-    // MARK: - Private Properties
-
-    private var samples: [WiFiSample] = []
-    private var locationManager: CLLocationManager?
-    private var samplingTimer: Timer?
-    private var currentPosition: SIMD3<Float> = .zero
-    private var pendingEnable: Bool = false  // True when waiting for permission to enable
-
-    private let samplingInterval: TimeInterval = 2.0  // Sample every 2 seconds
-
-    // Callback for new samples (for visualization)
+    private(set) var isEnabled = false
+    private(set) var collectedSamples: [WiFiSample] = []
+    var sampleCount: Int { collectedSamples.count }
+    var currentRSSI: Int? { collectedSamples.last?.rssi }
     var onSampleCaptured: ((WiFiSample) -> Void)?
 
-    // MARK: - Initialization
-
-    override init() {
-        super.init()
-        setupLocationManager()
-    }
-
-    // MARK: - Public API
-
-    /// Request location permission (required for WiFi info)
-    func requestPermission() {
-        pendingEnable = true  // Mark that we should enable after permission granted
-        locationManager?.requestWhenInUseAuthorization()
-    }
-
-    /// Start sampling WiFi signal
     func startSampling() {
-        guard isEnabled && isAuthorized else { return }
-
-        samples.removeAll()
-        sampleCount = 0
-
-        // Start periodic sampling
-        samplingTimer = Timer.scheduledTimer(withTimeInterval: samplingInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.takeSample()
-            }
-        }
-
-        // Take first sample immediately
-        takeSample()
+        isEnabled = true
     }
 
-    /// Stop sampling
     func stopSampling() {
-        samplingTimer?.invalidate()
-        samplingTimer = nil
+        isEnabled = false
     }
 
-    /// Update the current device position (call from RoomCaptureSession)
-    func updatePosition(_ position: SIMD3<Float>) {
-        currentPosition = position
+    /// Sample only when a tracked AR frame is available. Pausing the demo does
+    /// not reset the virtual router or erase earlier points from this scan.
+    func updatePosition(_ position: SIMD3<Float>, timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard isEnabled, timestamp.isFinite, position.x.isFinite,
+              position.y.isFinite, position.z.isFinite else { return }
+        if let previousTimestamp, timestamp - previousTimestamp < samplingInterval { return }
+
+        // Put a virtual access point one metre above the first tracked position.
+        let router = virtualRouter ?? position + SIMD3<Float>(0, 1, 0)
+        guard simd_distance(router, position).isFinite else { return }
+        virtualRouter = router
+        previousTimestamp = timestamp
+
+        let sample = WiFiSample(
+            id: UUID(), timestamp: Date(), ssid: nil, bssid: nil,
+            rssi: model.predictSignalStrength(routerPosition: router, targetPosition: position),
+            position: .init(x: position.x, y: position.y, z: position.z),
+            isSimulated: true
+        )
+        collectedSamples.append(sample)
+        onSampleCaptured?(sample)
     }
 
-    /// Get all collected samples
-    var collectedSamples: [WiFiSample] {
-        samples
-    }
-
-    /// Clear all samples
     func clearSamples() {
-        samples.removeAll()
-        sampleCount = 0
-        currentRSSI = nil
-        currentSSID = nil
+        collectedSamples.removeAll()
+        virtualRouter = nil
+        previousTimestamp = nil
     }
-
-    /// Check if WiFi tracking is available on this device
-    var isAvailable: Bool {
-        // WiFi info requires location permission on iOS
-        return CLLocationManager.locationServicesEnabled()
-    }
-
-    // MARK: - Private Methods
-
-    private func setupLocationManager() {
-        locationManager = CLLocationManager()
-        locationManager?.delegate = self
-
-        // Check current authorization status
-        updateAuthorizationStatus()
-    }
-
-    private func updateAuthorizationStatus() {
-        guard let manager = locationManager else { return }
-
-        switch manager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways:
-            isAuthorized = true
-        default:
-            isAuthorized = false
-        }
-    }
-
-    private func takeSample() {
-        // Get current WiFi info
-        fetchCurrentWiFiInfo { [weak self] ssid, bssid, rssi in
-            guard let self = self else { return }
-
-            Task { @MainActor in
-                self.currentSSID = ssid
-                self.currentRSSI = rssi
-
-                // Only save sample if we have valid data
-                if let rssi = rssi {
-                    let sample = WiFiSample(
-                        id: UUID(),
-                        timestamp: Date(),
-                        ssid: ssid,
-                        bssid: bssid,
-                        rssi: rssi,
-                        position: WiFiSample.Position(
-                            x: self.currentPosition.x,
-                            y: self.currentPosition.y,
-                            z: self.currentPosition.z
-                        )
-                    )
-                    self.samples.append(sample)
-                    self.sampleCount = self.samples.count
-
-                    // Notify callback for AR visualization
-                    self.onSampleCaptured?(sample)
-                }
-            }
-        }
-    }
-
-    private func fetchCurrentWiFiInfo(completion: @escaping (String?, String?, Int?) -> Void) {
-        // Method 1: Use NEHotspotNetwork (iOS 14+)
-        if #available(iOS 14.0, *) {
-            NEHotspotNetwork.fetchCurrent { [weak self] network in
-                guard let self = self else { return }
-                if let network = network {
-                    // Note: RSSI is not directly available from NEHotspotNetwork
-                    // We'll use a simulated value or get it from other sources
-                    completion(network.ssid, network.bssid, self.estimateRSSI())
-                } else {
-                    // Fallback to legacy method
-                    Task { @MainActor in
-                        self.fetchWiFiInfoLegacy(completion: completion)
-                    }
-                }
-            }
-        } else {
-            fetchWiFiInfoLegacy(completion: completion)
-        }
-    }
-
-    @MainActor
-    private func fetchWiFiInfoLegacy(completion: @escaping (String?, String?, Int?) -> Void) {
-        // Legacy method using CNCopyCurrentNetworkInfo
-        var ssid: String?
-        var bssid: String?
-
-        if let interfaces = CNCopySupportedInterfaces() as? [String] {
-            for interface in interfaces {
-                if let networkInfo = CNCopyCurrentNetworkInfo(interface as CFString) as? [String: Any] {
-                    ssid = networkInfo[kCNNetworkInfoKeySSID as String] as? String
-                    bssid = networkInfo[kCNNetworkInfoKeyBSSID as String] as? String
-                    break
-                }
-            }
-        }
-
-        completion(ssid, bssid, estimateRSSI())
-    }
-
-    /// Estimate RSSI (actual RSSI requires private APIs or CoreWLAN on macOS)
-    /// On iOS, we can't get real RSSI without private APIs
-    /// This returns a simulated value for demonstration
-    nonisolated private func estimateRSSI() -> Int {
-        // In a real app, you might:
-        // 1. Use private APIs (not App Store safe)
-        // 2. Use a network speed test as proxy
-        // 3. Request from a companion macOS app
-
-        // For now, return a random value in typical range for demonstration
-        // In production, you'd want actual signal data
-        return Int.random(in: -80 ... -40)
-    }
-}
-
-// MARK: - CLLocationManagerDelegate
-
-extension WiFiSignalManager: CLLocationManagerDelegate {
-
-    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        Task { @MainActor in
-            let wasAuthorized = self.isAuthorized
-            self.updateAuthorizationStatus()
-
-            // Auto-enable if permission was just granted and we were pending
-            if !wasAuthorized && self.isAuthorized && self.pendingEnable {
-                self.pendingEnable = false
-                self.isEnabled = true
-                // Notify observers that we're now enabled
-                NotificationCenter.default.post(name: .wifiTrackingDidEnable, object: nil)
-            }
-        }
-    }
-
-    nonisolated func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
-        Task { @MainActor in
-            let wasAuthorized = self.isAuthorized
-            self.updateAuthorizationStatus()
-
-            // Auto-enable if permission was just granted and we were pending
-            if !wasAuthorized && self.isAuthorized && self.pendingEnable {
-                self.pendingEnable = false
-                self.isEnabled = true
-                // Notify observers that we're now enabled
-                NotificationCenter.default.post(name: .wifiTrackingDidEnable, object: nil)
-            }
-        }
-    }
-}
-
-// MARK: - Notifications
-
-extension Notification.Name {
-    static let wifiTrackingDidEnable = Notification.Name("wifiTrackingDidEnable")
 }
 
 // MARK: - WiFi Sample Statistics

@@ -1,42 +1,70 @@
-//
-//  RoomPlanSimpleUITests.swift
-//  RoomPlanSimpleUITests
-//
-//  Created by Holger Trahe on 04.12.25.
-//  Copyright © 2025 Apple. All rights reserved.
-//
-
 import XCTest
 
+@MainActor
 final class RoomPlanSimpleUITests: XCTestCase {
+    private let app = XCUIApplication()
 
-    override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
+    override func setUp() async throws {
         continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
-    }
-
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-
-    @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
-        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
         app.launch()
-
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
     }
 
-    @MainActor
-    func testLaunchPerformance() throws {
-        // This measures how long it takes to launch your application.
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
-        }
+    private func tap(_ id: String) {
+        let button = app.buttons[id]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), id)
+        button.tap()
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testExampleAndExport() {
+        capture("HomeRU")
+        tap("home.example")
+        XCTAssertTrue(app.descendants(matching: .any)["viewer.model"].waitForExistence(timeout: 15))
+        tap("viewer.reset")
+        capture("Model")
+        let modes = app.segmentedControls["viewer.modes"]
+        modes.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["viewer.plan"].waitForExistence(timeout: 5))
+        capture("Plan")
+        tap("viewer.details")
+        tap("details.close")
+        tap("viewer.export")
+        let svg = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'SVG'")).firstMatch
+        XCTAssertTrue(svg.waitForExistence(timeout: 5))
+        capture("Export")
+        svg.tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.alerts.count, 0)
+    }
+
+    func testLibrarySettingsAndGuide() {
+        tap("home.library")
+        tap("library.close")
+        tap("home.settings")
+        XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 5))
+        capture("Settings")
+        app.cells["settings.language"].tap()
+        app.buttons["English"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.cells["settings.language"].tap()
+        app.buttons["System Default"].tap()
+        XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 5))
+        tap("settings.done")
+        tap("home.help")
+        app.cells["help.scanning"].tap()
+        XCTAssertTrue(app.staticTexts["help.scanning.content"].waitForExistence(timeout: 5))
+        capture("Guide")
+        tap("help.done")
+        XCTAssertTrue(app.buttons["home.example"].waitForExistence(timeout: 5))
+        #if targetEnvironment(simulator)
+        XCTAssertFalse(app.buttons["home.scan"].exists)
+        #endif
     }
 }

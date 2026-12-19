@@ -1,254 +1,210 @@
-//
-//  HelpViewController.swift
-//  RoomPlanSimple
-//
-//  Comprehensive help and feature documentation
-//
-
 import UIKit
+import SwiftUI
 
-class HelpViewController: UITableViewController {
+final class HelpViewController: UITableViewController {
+    var opensScanningGuide = false
 
-    // MARK: - Types
+    private struct Topic {
+        let icon: String
+        let title: String
+        let content: String
 
-    private enum Section: Int, CaseIterable {
-        case gettingStarted
-        case icloudSetup
-        case scanning
-        case features
-        case export
-        case tips
-        case troubleshooting
-
-        var title: String {
-            switch self {
-            case .gettingStarted: return L10n.Help.gettingStarted.localized
-            case .icloudSetup: return L10n.Help.icloudSetup.localized
-            case .scanning: return L10n.Help.scanning.localized
-            case .features: return L10n.Home.features.localized
-            case .export: return L10n.Help.exporting.localized
-            case .tips: return L10n.Help.tips.localized
-            case .troubleshooting: return L10n.Help.troubleshooting.localized
-            }
+        init(_ icon: String, _ title: String, _ content: String) {
+            self.icon = icon
+            self.title = title
+            self.content = content
         }
     }
 
-    // MARK: - Lifecycle
+    private enum Row {
+        case topic(Topic)
+        case details(Topic)
+    }
+
+    private let groups: [(title: String, topics: [Topic])] = [
+        (L10n.Help.gettingStarted, [
+            Topic("play.circle", L10n.Onboarding.welcome, L10n.Help.gettingStartedContent),
+            Topic("camera.viewfinder", L10n.Help.scanning, L10n.Help.scanningContent),
+            Topic("square.and.arrow.up", L10n.Help.exporting, L10n.Help.exportingContent),
+            Topic("icloud", L10n.Help.icloudSetup, L10n.Help.icloudSetupContent)
+        ]),
+        (L10n.Home.features, [
+            Topic("cube.transparent", L10n.Help.feature3DTitle, L10n.Help.feature3DDesc),
+            Topic("wifi", L10n.Help.featureWiFiTitle, L10n.Help.featureWiFiDesc),
+            Topic("camera", L10n.Help.featurePhotoTitle, L10n.Help.featurePhotoDesc),
+            Topic("doc.on.doc", L10n.Help.featureExportTitle, L10n.Help.featureExportDesc),
+            Topic("icloud.and.arrow.up", L10n.Help.featureICloudTitle, L10n.Help.featureICloudDesc)
+        ]),
+        (L10n.Help.tips, [
+            Topic("lightbulb", L10n.Help.tipLightingTitle, L10n.Help.tipLightingDesc),
+            Topic("tortoise", L10n.Help.tipSlowTitle, L10n.Help.tipSlowDesc),
+            Topic("arrow.triangle.2.circlepath", L10n.Help.tipRetryTitle, L10n.Help.tipRetryDesc),
+            Topic("square.stack.3d.up", L10n.Help.tipSaveTitle, L10n.Help.tipSaveDesc),
+            Topic("ruler", L10n.Help.tipMeasureTitle, L10n.Help.tipMeasureDesc)
+        ]),
+        (L10n.Help.troubleshooting, [
+            Topic("exclamationmark.triangle", L10n.Help.troubleNotStartingTitle, L10n.Help.troubleNotStartingDesc),
+            Topic("viewfinder", L10n.Help.troublePoorQualityTitle, L10n.Help.troublePoorQualityDesc),
+            Topic("internaldrive", L10n.Help.troubleDisappearedTitle, L10n.Help.troubleDisappearedDesc),
+            Topic("wifi.slash", L10n.Help.troubleWiFiTitle, L10n.Help.troubleWiFiDesc)
+        ])
+    ]
+
+    private var expanded = Set<String>()
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = L10n.Help.title.localized
-
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .done,
-            target: self,
-            action: #selector(dismiss(_:))
-        )
-
-        tableView.register(HelpCell.self, forCellReuseIdentifier: "HelpCell")
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Cell")
-        tableView.estimatedRowHeight = 100
+        if opensScanningGuide {
+            expanded.insert(L10n.Help.scanning)
+        }
+        if navigationController?.viewControllers.first === self {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                systemItem: .done,
+                primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
+            )
+        }
+        navigationItem.rightBarButtonItem?.accessibilityIdentifier = "help.done"
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Topic")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Details")
+        tableView.estimatedRowHeight = 56
         tableView.rowHeight = UITableView.automaticDimension
+        tableView.cellLayoutMarginsFollowReadableWidth = true
     }
 
-    @objc private func dismiss(_ sender: Any) {
-        dismiss(animated: true)
+    // Detail rows have separate accessibility focus so a long guide does not
+    // need to be read out in full before the user can close its heading.
+    private func rows(in section: Int) -> [Row] {
+        var rows: [Row] = []
+        for topic in groups[section].topics {
+            rows.append(.topic(topic))
+            if expanded.contains(topic.title) {
+                rows.append(.details(topic))
+            }
+        }
+        return rows
     }
-
-    // MARK: - UITableViewDataSource
 
     override func numberOfSections(in tableView: UITableView) -> Int {
-        Section.allCases.count
+        groups.count
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        guard let sectionType = Section(rawValue: section) else { return 0 }
-
-        switch sectionType {
-        case .gettingStarted: return 1
-        case .icloudSetup: return 1
-        case .scanning: return 1
-        case .features: return 5
-        case .export: return 1
-        case .tips: return 5
-        case .troubleshooting: return 4
-        }
+        rows(in: section).count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        Section(rawValue: section)?.title
+        groups[section].title.localized
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        guard let section = Section(rawValue: indexPath.section) else {
-            return UITableViewCell()
+        switch rows(in: indexPath.section)[indexPath.row] {
+        case .topic(let topic):
+            let cell = tableView.dequeueReusableCell(withIdentifier: "Topic", for: indexPath)
+            var configuration = cell.defaultContentConfiguration()
+            configuration.image = UIImage(systemName: topic.icon)
+            configuration.imageProperties.tintColor = .systemBlue
+            configuration.text = topic.title.localized
+            configuration.textProperties.numberOfLines = 0
+            configuration.directionalLayoutMargins.top = 15
+            configuration.directionalLayoutMargins.bottom = 15
+            cell.contentConfiguration = configuration
+            cell.accessibilityIdentifier = topic.title
+            cell.accessibilityLabel = configuration.text
+            cell.accessibilityTraits = .button
+            configureDisclosure(cell, expanded: expanded.contains(topic.title))
+            return cell
+
+        case .details(let topic):
+            let cell = tableView.dequeueReusableCell(withIdentifier: "Details", for: indexPath)
+            let text = topic.content.localized
+            cell.selectionStyle = .none
+            cell.contentConfiguration = UIHostingConfiguration {
+                GuideText(text: text)
+            }
+            .margins(.vertical, 14)
+            cell.accessibilityIdentifier = topic.content
+            cell.accessibilityTraits = .staticText
+            cell.isAccessibilityElement = true
+            cell.accessibilityLabel = text
+            return cell
         }
+    }
 
-        switch section {
-        case .gettingStarted:
-            return getGettingStartedCell(at: indexPath)
-        case .icloudSetup:
-            return getICloudSetupCell(at: indexPath)
-        case .scanning:
-            return getScanningCell(at: indexPath)
-        case .features:
-            return getFeaturesCell(at: indexPath)
-        case .export:
-            return getExportCell(at: indexPath)
-        case .tips:
-            return getTipsCell(at: indexPath)
-        case .troubleshooting:
-            return getTroubleshootingCell(at: indexPath)
+    private func configureDisclosure(_ cell: UITableViewCell, expanded: Bool) {
+        let symbol = expanded ? "chevron.up" : "chevron.down"
+        let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(
+            textStyle: .footnote, scale: .medium
+        )))
+        icon.tintColor = expanded ? .systemBlue : .tertiaryLabel
+        cell.accessoryView = icon
+        cell.accessibilityExpandedStatus = expanded ? .expanded : .collapsed
+    }
+
+    override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        guard case .topic = rows(in: indexPath.section)[indexPath.row] else { return nil }
+        return indexPath
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard case .topic(let topic) = rows(in: indexPath.section)[indexPath.row],
+              let cell = tableView.cellForRow(at: indexPath) else { return }
+
+        let opening = !expanded.contains(topic.title)
+        let detail = IndexPath(row: indexPath.row + 1, section: indexPath.section)
+        let animate = !UIAccessibility.isReduceMotionEnabled
+        let animation: UITableView.RowAnimation = animate ? .fade : .none
+        configureDisclosure(cell, expanded: opening)
+        if opening {
+            expanded.insert(topic.title)
+            tableView.insertRows(at: [detail], with: animation)
+            let visibleBottom = tableView.bounds.maxY - tableView.adjustedContentInset.bottom
+            if visibleBottom - tableView.rectForRow(at: indexPath).maxY < 120 {
+                tableView.scrollToRow(at: indexPath, at: .top, animated: animate)
+            }
+        } else {
+            expanded.remove(topic.title)
+            tableView.deleteRows(at: [detail], with: animation)
         }
-    }
-
-    // MARK: - Cell Configuration
-
-    private func getGettingStartedCell(at indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HelpCell", for: indexPath) as! HelpCell
-        cell.configure(
-            icon: "play.circle.fill",
-            title: L10n.Onboarding.welcome.localized,
-            description: L10n.Help.gettingStartedContent.localized
-        )
-        return cell
-    }
-
-    private func getICloudSetupCell(at indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HelpCell", for: indexPath) as! HelpCell
-        cell.configure(
-            icon: "icloud.circle.fill",
-            title: L10n.Help.icloudSetup.localized,
-            description: L10n.Help.icloudSetupContent.localized
-        )
-        return cell
-    }
-
-    private func getScanningCell(at indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HelpCell", for: indexPath) as! HelpCell
-        cell.configure(
-            icon: "camera.viewfinder",
-            title: L10n.Help.scanning.localized,
-            description: L10n.Help.scanningContent.localized
-        )
-        return cell
-    }
-
-    private func getFeaturesCell(at indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HelpCell", for: indexPath) as! HelpCell
-
-        let features = [
-            ("cube.transparent.fill", L10n.Help.feature3DTitle.localized, L10n.Help.feature3DDesc.localized),
-            ("wifi", L10n.Help.featureWiFiTitle.localized, L10n.Help.featureWiFiDesc.localized),
-            ("camera.fill", L10n.Help.featurePhotoTitle.localized, L10n.Help.featurePhotoDesc.localized),
-            ("square.and.arrow.up", L10n.Help.featureExportTitle.localized, L10n.Help.featureExportDesc.localized),
-            ("icloud.fill", L10n.Help.featureICloudTitle.localized, L10n.Help.featureICloudDesc.localized)
-        ]
-
-        let feature = features[indexPath.row]
-        cell.configure(icon: feature.0, title: feature.1, description: feature.2)
-        return cell
-    }
-
-    private func getExportCell(at indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HelpCell", for: indexPath) as! HelpCell
-        cell.configure(
-            icon: "square.and.arrow.up.fill",
-            title: L10n.Help.exporting.localized,
-            description: L10n.Help.exportingContent.localized
-        )
-        return cell
-    }
-
-    private func getTipsCell(at indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HelpCell", for: indexPath) as! HelpCell
-
-        let tips = [
-            ("lightbulb.fill", L10n.Help.tipLightingTitle.localized, L10n.Help.tipLightingDesc.localized),
-            ("tortoise.fill", L10n.Help.tipSlowTitle.localized, L10n.Help.tipSlowDesc.localized),
-            ("arrow.triangle.2.circlepath", L10n.Help.tipRetryTitle.localized, L10n.Help.tipRetryDesc.localized),
-            ("square.stack.3d.up.fill", L10n.Help.tipSaveTitle.localized, L10n.Help.tipSaveDesc.localized),
-            ("chart.xyaxis.line", L10n.Help.tipMeasureTitle.localized, L10n.Help.tipMeasureDesc.localized)
-        ]
-
-        let tip = tips[indexPath.row]
-        cell.configure(icon: tip.0, title: tip.1, description: tip.2)
-        return cell
-    }
-
-    private func getTroubleshootingCell(at indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HelpCell", for: indexPath) as! HelpCell
-
-        let issues = [
-            ("exclamationmark.triangle.fill", L10n.Help.troubleNotStartingTitle.localized, L10n.Help.troubleNotStartingDesc.localized),
-            ("camera.metering.partial", L10n.Help.troublePoorQualityTitle.localized, L10n.Help.troublePoorQualityDesc.localized),
-            ("internaldrive.fill", L10n.Help.troubleDisappearedTitle.localized, L10n.Help.troubleDisappearedDesc.localized),
-            ("wifi.slash", L10n.Help.troubleWiFiTitle.localized, L10n.Help.troubleWiFiDesc.localized)
-        ]
-
-        let issue = issues[indexPath.row]
-        cell.configure(icon: issue.0, title: issue.1, description: issue.2)
-        return cell
+        UIAccessibility.post(notification: .layoutChanged, argument: cell)
     }
 }
 
-// MARK: - HelpCell
+private struct GuideText: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-private class HelpCell: UITableViewCell {
-
-    private let iconView = UIImageView()
-    private let titleLabel = UILabel()
-    private let descriptionLabel = UILabel()
-
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
-        setupUI()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(paragraph.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                        instruction(line)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(.body)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupUI() {
-        selectionStyle = .none
-
-        iconView.tintColor = .systemBlue
-        iconView.contentMode = .scaleAspectFit
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-
-        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        titleLabel.numberOfLines = 0
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        descriptionLabel.font = .systemFont(ofSize: 15)
-        descriptionLabel.textColor = .secondaryLabel
-        descriptionLabel.numberOfLines = 0
-        descriptionLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        contentView.addSubview(iconView)
-        contentView.addSubview(titleLabel)
-        contentView.addSubview(descriptionLabel)
-
-        NSLayoutConstraint.activate([
-            iconView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-            iconView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            iconView.widthAnchor.constraint(equalToConstant: 32),
-            iconView.heightAnchor.constraint(equalToConstant: 32),
-
-            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-
-            descriptionLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 8),
-            descriptionLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            descriptionLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            descriptionLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12)
-        ])
-    }
-
-    func configure(icon: String, title: String, description: String) {
-        iconView.image = UIImage(systemName: icon)
-        titleLabel.text = title
-        descriptionLabel.text = description
+    @ViewBuilder
+    private func instruction(_ line: String) -> some View {
+        let number = line.prefix(while: \.isNumber)
+        if !typeSize.isAccessibilitySize, !number.isEmpty, line.dropFirst(number.count).hasPrefix(". ") {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(verbatim: String(number))
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.tint)
+                    .frame(minWidth: 26, minHeight: 26)
+                    .background(Color.blue.opacity(0.1), in: Circle())
+                Text(verbatim: String(line.dropFirst(number.count + 2)))
+            }
+        } else {
+            Text(verbatim: line)
+                .fontWeight(line.hasSuffix(":") || line.hasSuffix("：") ? .semibold : .regular)
+        }
     }
 }

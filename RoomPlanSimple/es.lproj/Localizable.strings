@@ -19,9 +19,9 @@
 // MARK: - Home Screen
 "home.title" = "RoomPlan";
 "home.header" = "Escáner de Habitaciones 3D";
-"home.newScan.title" = "Iniciar Nuevo Escaneo";
+"home.newScan.title" = "Escanear habitación";
 "home.newScan.subtitle" = "Escanear una habitación con LiDAR";
-"home.newScan.noLidar" = "Requiere escáner LiDAR • Ver habitaciones guardadas";
+"home.newScan.noLidar" = "Para escanear se necesita un dispositivo con LiDAR.";
 "home.savedRooms.title" = "Habitaciones Guardadas";
 "home.savedRooms.subtitle" = "Ver y administrar tus escaneos";
 "home.savedRooms.count" = "%d %@ guardada(s)";
@@ -36,8 +36,8 @@
 // MARK: - Features List
 "feature.3dCapture.title" = "Captura de Habitaciones 3D";
 "feature.3dCapture.description" = "Escaneo de habitaciones con tecnología LiDAR";
-"feature.wifiHeatmap.title" = "Mapa de Calor WiFi";
-"feature.wifiHeatmap.description" = "Rastrea la intensidad de señal en toda la habitación";
+"feature.wifiHeatmap.title" = "Demo de wifi";
+"feature.wifiHeatmap.description" = "El mapa simula un router en el punto de partida. No mide tu red ni usa tu ubicación.";
 "feature.photoCapture.title" = "Captura de Fotos";
 "feature.photoCapture.description" = "Toma fotos durante el escaneo";
 "feature.export.title" = "Múltiples Exportaciones";
@@ -49,7 +49,7 @@
 "scan.title" = "Escaneando";
 "scan.preparing" = "Preparando cámara...";
 "scan.instructions" = "Apunta tu dispositivo a la habitación y muévete lentamente";
-"scan.wifiTracking" = "Rastreo WiFi";
+"scan.wifiTracking" = "Demo de wifi";
 "scan.photosTaken" = "%d Fotos";
 "scan.duration" = "Duración: %@";
 "scan.done" = "Listo";
@@ -108,17 +108,17 @@
 "viewer.title" = "Detalles de la Habitación";
 "viewer.mode.info" = "Información";
 "viewer.mode.3d" = "Modelo 3D";
-"viewer.mode.floorPlan" = "Plano de Planta";
-"viewer.mode.wifi" = "Mapa de Calor WiFi";
+"viewer.mode.floorPlan" = "Plano";
+"viewer.mode.wifi" = "Demo de wifi";
 "viewer.mode.photos" = "Fotos";
 "viewer.export" = "Exportar";
 "viewer.noFloorPlan" = "Plano de planta no disponible";
 "viewer.no3DModel" = "Modelo 3D no disponible";
 "viewer.noWifiData" = "No hay datos WiFi disponibles para este escaneo";
-"viewer.floorPlanHint" = "Pellizca para acercar • Arrastra para desplazar";
-"viewer.model3DHint" = "Arrastra para rotar • Pellizca para acercar • Dos dedos para desplazar";
+"viewer.floorPlanHint" = "Pellizca para ampliar y toca dos veces para restablecer.";
+"viewer.model3DHint" = "Arrastra para girar y pellizca para acercar.";
 "viewer.photosPlaceholder" = "Fotos capturadas durante el escaneo";
-"viewer.wifiSamplesCount" = "Mapa de calor WiFi: %d muestras recopiladas";
+"viewer.wifiSamplesCount" = "Wifi simulado · %d puntos";
 "viewer.info.name" = "Nombre";
 "viewer.info.date" = "Fecha";
 "viewer.info.dimensions" = "Dimensiones";
@@ -154,10 +154,10 @@
 "export.chooseFormat" = "Elegir formato de exportación";
 "export.toICloud" = "Exportar a iCloud Drive";
 "export.allToICloud" = "Exportar Todo a iCloud Drive";
-"export.toICloudMessage" = "Se copiarán todas las habitaciones guardadas a iCloud Drive donde serán visibles en Finder en Mac.\n\nUbicación: iCloud Drive → RoomPlanExport";
+"export.toICloudMessage" = "¿Copiar los escaneos, fotos, notas y datos de la demo de wifi a RoomPlanExport en iCloud Drive?";
 "export.copyingToICloud" = "Copiando habitaciones a iCloud Drive";
 "export.iCloudComplete" = "Exportación Completa";
-"export.iCloudCompleteMessage" = "Se exportaron %d habitaciones a:\niCloud Drive → RoomPlanExport\n\nLos archivos se sincronizarán con tu Mac pronto.";
+"export.iCloudCompleteMessage" = "Se han copiado %d habitaciones a RoomPlanExport.";
 "export.tryAgain" = "Intentar de Nuevo";
 "export.pngImage" = "Imagen PNG";
 "export.svgVector" = "SVG (Gráficos Vectoriales)";
@@ -175,8 +175,8 @@
 "settings.saving" = "Guardado";
 "settings.language" = "Idioma";
 "settings.about" = "Acerca de";
-"settings.wifiTracking.title" = "Rastreo WiFi por Defecto";
-"settings.wifiTracking.subtitle" = "Habilitar automáticamente el rastreo de señal WiFi al iniciar un escaneo";
+"settings.wifiTracking.title" = "Demo de wifi";
+"settings.wifiTracking.subtitle" = "Simular la cobertura sin medir la señal.";
 "settings.autoSave.title" = "Guardar Automáticamente";
 "settings.autoSave.subtitle" = "Guardar automáticamente los escaneos completados en tu biblioteca";
 "settings.icloud.title" = "Sincronización iCloud";
@@ -211,8 +211,7 @@
 "alert.scanningUnavailable" = "No se puede iniciar el escaneo - RoomCaptureViewController no encontrado en el storyboard";
 
 // MARK: - Permissions (Info.plist)
-"NSCameraUsageDescription" = "Esta aplicación requiere acceso a tu cámara para usar el escáner LiDAR. Se utiliza para crear un modelo de tu habitación con fines de planificación. Tus imágenes de cámara y datos LiDAR solo se usan para este propósito y no se almacenan ni comparten.";
-"NSLocationWhenInUseUsageDescription" = "El acceso a la ubicación es necesario para rastrear la intensidad de señal WiFi durante el escaneo de habitaciones. Esto permite mapear la cobertura WiFi en todo el espacio escaneado. Tus datos de ubicación solo se usan localmente y no se comparten.";
+"NSCameraUsageDescription" = "La cámara permite escanear habitaciones y tomar fotos. Los datos se guardan en el dispositivo o en iCloud si activas la sincronización.";
 
 // MARK: - Floor Plan
 "floorPlan.title" = "Plano de Planta";
@@ -223,15 +222,15 @@
 "floorPlan.error" = "No se pudo generar el plano de planta";
 
 // MARK: - WiFi Heatmap
-"wifi.title" = "Mapa de Calor WiFi";
+"wifi.title" = "Demo de wifi";
 "wifi.signalStrength" = "Intensidad de Señal";
 "wifi.excellent" = "Excelente";
 "wifi.good" = "Buena";
 "wifi.fair" = "Regular";
 "wifi.poor" = "Pobre";
 "wifi.noData" = "No se recopilaron datos WiFi";
-"wifi.trackingTitle" = "Rastreo de Señal WiFi";
-"wifi.trackingMessage" = "Para rastrear la intensidad de señal WiFi durante el escaneo, esta app necesita permiso de ubicación. Estos datos se almacenan localmente y no se comparten.";
+"wifi.trackingTitle" = "Demo de wifi";
+"wifi.trackingMessage" = "El mapa simula un router en el punto de partida. No mide tu red ni usa tu ubicación.";
 "wifi.enable" = "Activar";
 "wifi.samples" = "%d muestras";
 
@@ -239,8 +238,8 @@
 "onboarding.welcome" = "Bienvenido a RoomPlan";
 "onboarding.feature1.title" = "Escanea Habitaciones en 3D";
 "onboarding.feature1.description" = "Usa el escáner LiDAR de tu dispositivo para crear modelos 3D precisos de cualquier habitación";
-"onboarding.feature2.title" = "Rastrea la Cobertura WiFi";
-"onboarding.feature2.description" = "Mapea la intensidad de señal WiFi para optimizar tu red";
+"onboarding.feature2.title" = "Demo de wifi";
+"onboarding.feature2.description" = "El mapa simula un router en el punto de partida. No mide tu red ni usa tu ubicación.";
 "onboarding.feature3.title" = "Exporta y Comparte";
 "onboarding.feature3.description" = "Exporta a múltiples formatos para software de diseño y planificación";
 "onboarding.getStarted" = "Comenzar";
@@ -262,21 +261,20 @@
 "roomType.livingRoom" = "Sala de Estar";
 "roomType.diningRoom" = "Comedor";
 "roomType.office" = "Oficina";
-"roomType.unknown" = "Desconocido";
-"export.complete" = "Exportación completa (Todos los datos)";
+"roomType.unknown" = "Habitación";
 
 // MARK: - Ayuda Contenido
 "help.tips" = "Consejos Pro";
-"help.gettingStarted.content" = "Esta aplicación usa el escáner LiDAR de tu dispositivo para crear modelos 3D precisos de habitaciones.\n\nRequisitos para Escanear:\n• iPhone 12 Pro o posterior\n• iPad Pro (2020 o posterior)\n• iOS 16.0 o posterior\n\nNota: ¡Puedes ver habitaciones guardadas en cualquier dispositivo, incluso sin LiDAR! Usa iCloud para sincronizar habitaciones entre dispositivos.";
+"help.gettingStarted.content" = "Usa un iPhone o iPad con LiDAR y iOS o iPadOS 18.6 o posterior. Sin LiDAR puedes ver el ejemplo y los escaneos de iCloud.";
 "help.icloudSetup.content" = "Activa la sincronización iCloud para acceder a tus habitaciones guardadas en todos tus dispositivos, ¡incluso aquellos sin LiDAR!\n\nCómo activar:\n1. Ve a Configuración (icono de engranaje)\n2. Activa \"Sincronización iCloud\"\n3. Tus habitaciones se sincronizarán automáticamente\n\nRequisitos:\n• Conectado a iCloud en Configuración de iOS\n• iCloud Drive activado\n• Conexión a Internet\n\nBeneficios:\n• Accede a escaneos desde dispositivos sin LiDAR\n• Copia de seguridad automática de tus escaneos\n• Comparte habitaciones entre iPhone e iPad\n• Ve modelos 3D en cualquier lugar";
 "help.scanning.content" = "1. Toca \"Iniciar Nuevo Escaneo\" en la pantalla principal\n2. Apunta tu dispositivo a una esquina de la habitación\n3. Muévete lentamente a lo largo de cada pared, manteniendo la pared a la vista\n4. Escanea todas las paredes, ventanas, puertas y aberturas\n5. Incluye muebles y objetos que desees capturar\n6. Observa la vista previa inferior para ver tu progreso\n7. Toca \"Listo\" cuando la habitación se vea completa\n\nConsejos para mejores resultados:\n• Mantén tu dispositivo en posición vertical\n• Muévete lenta y constantemente\n• Asegura buena iluminación\n• Escanea cada pared al menos una vez\n• Acércate a los detalles que desees capturar";
 "help.exporting.content" = "Después de completar un escaneo, puedes exportarlo en múltiples formatos:\n\nFormatos de Modelo 3D:\n• USDZ - Mejor para dispositivos Apple, AR Quick Look\n• OBJ - Formato 3D universal para software de modelado\n• STL - Para aplicaciones de impresión 3D\n\nFormatos de Plano de Planta:\n• PNG - Imagen para compartir rápido\n• SVG - Formato vectorial para diseño gráfico\n• DXF - Formato CAD para arquitectos/diseñadores\n\nPara exportar:\n1. Completa tu escaneo o abre una habitación guardada\n2. Toca el botón exportar\n3. Elige tu formato\n4. Comparte via AirDrop, email o guarda en Archivos\n\nTodas las medidas están incluidas en los archivos exportados.";
 "help.feature.3d.title" = "Captura 3D de Habitación";
 "help.feature.3d.description" = "Crea modelos 3D precisos con tecnología LiDAR. La aplicación detecta automáticamente paredes, ventanas, puertas y muebles.";
-"help.feature.wifi.title" = "Mapa de Calor WiFi";
-"help.feature.wifi.description" = "Activa el rastreo WiFi durante el escaneo para crear un mapa de calor de intensidad de señal. Perfecto para planificar la ubicación del router. Requiere permiso de ubicación.";
+"help.feature.wifi.title" = "Demo de wifi";
+"help.feature.wifi.description" = "El mapa simula un router en el punto de partida. No mide tu red ni usa tu ubicación.";
 "help.feature.photo.title" = "Captura de Fotos";
-"help.feature.photo.description" = "Toma fotos durante el escaneo para documentar el espacio. Las fotos se guardan con tu escaneo y se muestran en el plano de planta.";
+"help.feature.photo.description" = "Haz fotos al escanear y ábrelas en la habitación guardada.";
 "help.feature.export.title" = "Múltiples Formatos de Exportación";
 "help.feature.export.description" = "Exporta tus escaneos en varios formatos:\n• USDZ - Modelo 3D para AR/Vista Previa\n• OBJ - Modelo 3D para software CAD\n• STL - Modelo 3D para impresión 3D\n• DXF - Plano para CAD\n• SVG - Plano vectorial\n• PNG - Imagen del plano";
 "help.feature.icloud.title" = "Sincronización iCloud (Opcional)";
@@ -297,8 +295,8 @@
 "help.trouble.poorQuality.description" = "Prueba estas soluciones:\n• Mejora la iluminación de la habitación\n• Muévete más lentamente\n• Acércate más a las paredes y objetos\n• Escanea cada pared múltiples veces\n• Limpia obstrucciones del lente de la cámara";
 "help.trouble.disappeared.title" = "Escaneos Desaparecidos";
 "help.trouble.disappeared.description" = "Si faltan escaneos después de actualizar la aplicación:\n• Verifica Configuración → Sincronización iCloud\n• Los escaneos ahora se almacenan en Soporte de Aplicaciones\n• Los escaneos antiguos pueden estar en la carpeta Documentos";
-"help.trouble.wifi.title" = "Mapa de Calor WiFi No Funciona";
-"help.trouble.wifi.description" = "El rastreo WiFi requiere:\n• Permiso de ubicación (Configuración → Privacidad → Ubicación)\n• WiFi activado en el dispositivo\n• Conectado a una red WiFi\n• Activado en la pantalla de escaneo o en Configuración";
+"help.trouble.wifi.title" = "¿Cómo funciona la demo de wifi?";
+"help.trouble.wifi.description" = "El mapa simula un router en el punto de partida. No mide tu red ni usa tu ubicación.";
 
 // MARK: - Object Types
 "object.bed" = "Cama";
@@ -325,3 +323,23 @@
 
 // MARK: - Floor Plan Export
 "floorPlan.export" = "Exportar Plano de Planta";
+
+// MARK: - Library and viewer
+"home.example" = "Habitación de ejemplo";
+"home.library" = "Mis habitaciones";
+"home.all" = "Ver todo";
+"home.scanGuide" = "Cómo escanear una habitación";
+"floorPlan.labels" = "Etiquetas";
+"stats.height" = "Altura";
+"stats.wallArea" = "Área de paredes";
+"stats.volume" = "Volumen";
+"stats.openingCount" = "Aberturas";
+"scan.discardTitle" = "¿Descartar el escaneo sin guardar?";
+"scan.discard" = "Descartar";
+"scan.photoFailed" = "No se pudo guardar la foto";
+"library.notes" = "Notas";
+"library.noResults" = "Sin resultados";
+"viewer.reset" = "Restablecer vista";
+"wifi.demo" = "Demo";
+"home.openFile" = "Abrir modelo USDZ";
+"home.fileHint" = "Vista previa 3D desde Archivos.";

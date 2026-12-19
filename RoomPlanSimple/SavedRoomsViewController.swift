@@ -7,624 +7,423 @@ View controller for displaying and managing saved room scans.
 
 import UIKit
 
-class SavedRoomsViewController: UIViewController {
+final class SavedRoomsViewController: UITableViewController, UISearchResultsUpdating {
+    var onChange: (() -> Void)?
 
-    // MARK: - Properties
+    private let storage: RoomStorageManager
+    private let search = UISearchController(searchResultsController: nil)
+    private var rooms: [SavedRoom] = []
+    private var filteredRooms: [SavedRoom] = []
+    private var selectedIDs = Set<UUID>()
+    private var didCheckMigration = false
 
-    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
-    private var savedRooms: [SavedRoom] = []
-    private var selectedRooms: Set<IndexPath> = []
-    private var isSelectMode = false
+    private var selection: [SavedRoom] {
+        rooms.filter { selectedIDs.contains($0.id) }
+    }
 
-    private lazy var toolbar: UIToolbar = {
-        let toolbar = UIToolbar()
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        return toolbar
-    }()
+    init(storage: RoomStorageManager) {
+        self.storage = storage
+        super.init(style: .insetGrouped)
+    }
 
-    // MARK: - Lifecycle
+    convenience init() { self.init(storage: .shared) }
+
+    required init?(coder: NSCoder) {
+        storage = .shared
+        super.init(coder: coder)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setupUI()
+        definesPresentationContext = true
+        clearsSelectionOnViewWillAppear = false
+        tableView.accessibilityIdentifier = "library.list"
+        tableView.register(SavedRoomCell.self, forCellReuseIdentifier: SavedRoomCell.reuseIdentifier)
+        tableView.keyboardDismissMode = .onDrag
+        tableView.allowsMultipleSelectionDuringEditing = true
+        refreshControl = UIRefreshControl()
+        refreshControl?.addTarget(self, action: #selector(refresh), for: .valueChanged)
 
-        // Trigger migration on first load if iCloud is enabled
-        if AppSettings.shared.iCloudSyncEnabled {
-            Task {
-                do {
-                    let migratedCount = try RoomStorageManager.shared.migrateToICloud()
-                    if migratedCount > 0 {
-                        print("✅ Auto-migrated \(migratedCount) files on startup")
-                        // Reload after migration
-                        DispatchQueue.main.async {
-                            self.loadSavedRooms()
-                        }
-                    }
-                } catch {
-                    print("⚠️ Auto-migration failed: \(error)")
-                }
-            }
-        }
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.hidesNavigationBarDuringPresentation = false
+        search.searchBar.searchTextField.accessibilityIdentifier = "library.search"
+        navigationItem.preferredSearchBarPlacement = .stacked
+        navigationItem.hidesSearchBarWhenScrolling = false
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        loadSavedRooms()
+        loadRooms()
     }
 
-    // MARK: - Setup
-
-    private func setupUI() {
-        title = L10n.SavedRooms.title.localized
-        view.backgroundColor = .systemBackground
-
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .done,
-            target: self,
-            action: #selector(dismissView)
-        )
-
-        updateNavigationButtons()
-
-        tableView.translatesAutoresizingMaskIntoConstraints = false
-        tableView.delegate = self
-        tableView.dataSource = self
-        tableView.allowsMultipleSelectionDuringEditing = true
-        tableView.register(SavedRoomCell.self, forCellReuseIdentifier: SavedRoomCell.reuseIdentifier)
-        view.addSubview(tableView)
-
-        view.addSubview(toolbar)
-        toolbar.isHidden = true
-
-        NSLayoutConstraint.activate([
-            tableView.topAnchor.constraint(equalTo: view.topAnchor),
-            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
-            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            toolbar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
-        ])
-    }
-
-    private func updateNavigationButtons() {
-        if isSelectMode {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(
-                title: L10n.Common.cancel.localized,
-                style: .plain,
-                target: self,
-                action: #selector(toggleSelectMode)
-            )
-        } else {
-            let selectButton = UIBarButtonItem(
-                title: L10n.Common.edit.localized,
-                style: .plain,
-                target: self,
-                action: #selector(toggleSelectMode)
-            )
-
-            navigationItem.rightBarButtonItem = selectButton
-            selectButton.isEnabled = !savedRooms.isEmpty
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !didCheckMigration {
+            didCheckMigration = true
+            if AppSettings.shared.iCloudSyncEnabled { refresh() }
         }
     }
 
-    private func updateToolbar() {
-        let selectedCount = selectedRooms.count
-
-        let flexSpace = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
-
-        let countLabel = UILabel()
-        countLabel.text = L10n.SavedRooms.selectedCount.localized(selectedCount)
-        countLabel.font = .systemFont(ofSize: 14)
-        countLabel.textColor = .secondaryLabel
-        let countItem = UIBarButtonItem(customView: countLabel)
-
-        let deleteButton = UIBarButtonItem(
-            title: L10n.SavedRooms.deleteSelected.localized,
-            style: .plain,
-            target: self,
-            action: #selector(deleteSelectedRooms)
-        )
-        deleteButton.tintColor = .systemRed
-        deleteButton.isEnabled = selectedCount > 0
-
-        let exportButton = UIBarButtonItem(
-            title: L10n.SavedRooms.exportSelected.localized,
-            style: .plain,
-            target: self,
-            action: #selector(exportSelectedRooms)
-        )
-        exportButton.isEnabled = selectedCount > 0
-
-        toolbar.setItems([deleteButton, flexSpace, countItem, flexSpace, exportButton], animated: true)
-    }
-
-    private func loadSavedRooms() {
-        savedRooms = RoomStorageManager.shared.getSavedRooms()
-        tableView.reloadData()
-        updateNavigationButtons()
-    }
-
-    // MARK: - Actions
-
-    @objc private func dismissView() {
-        if isSelectMode {
-            toggleSelectMode()
-        } else {
-            dismiss(animated: true)
-        }
-    }
-
-    @objc private func toggleSelectMode() {
-        isSelectMode.toggle()
-        selectedRooms.removeAll()
-
-        tableView.setEditing(isSelectMode, animated: true)
-        toolbar.isHidden = !isSelectMode
-
-        if isSelectMode {
-            tableView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: toolbar.frame.height, right: 0)
-        } else {
-            tableView.contentInset = .zero
-        }
-
-        updateNavigationButtons()
-        updateToolbar()
-        tableView.reloadData()
-    }
-
-    @objc private func deleteSelectedRooms() {
-        guard !selectedRooms.isEmpty else { return }
-
-        let count = selectedRooms.count
-        let alert = UIAlertController(
-            title: L10n.SavedRooms.DeleteSelected.title.localized,
-            message: L10n.SavedRooms.DeleteSelected.message.localized(count),
-            preferredStyle: .alert
-        )
-
-        alert.addAction(UIAlertAction(title: L10n.Common.cancel.localized, style: .cancel))
-        alert.addAction(UIAlertAction(title: L10n.Common.delete.localized, style: .destructive) { [weak self] _ in
-            self?.performBatchDelete()
-        })
-
-        present(alert, animated: true)
-    }
-
-    private func performBatchDelete() {
-        let sortedIndexPaths = selectedRooms.sorted().reversed()
-
-        for indexPath in sortedIndexPaths {
-            let room = savedRooms[indexPath.row]
-            try? RoomStorageManager.shared.deleteRoom(room)
-            savedRooms.remove(at: indexPath.row)
-        }
-
-        tableView.deleteRows(at: Array(sortedIndexPaths), with: .automatic)
-        selectedRooms.removeAll()
-
-        if savedRooms.isEmpty {
-            toggleSelectMode()
-        } else {
-            updateToolbar()
-        }
-    }
-
-    @objc private func exportSelectedRooms() {
-        guard !selectedRooms.isEmpty else { return }
-
-        let roomsToExport = selectedRooms.map { savedRooms[$0.row] }
-
+    @objc private func refresh() {
+        defer { refreshControl?.endRefreshing() }
+        let previous = rooms.map(\.id)
         do {
-            // Use batch export with all photos, SVG floor plans, WiFi data
-            let exportURL = try RoomStorageManager.shared.exportMultipleRooms(roomsToExport)
-            shareItems([exportURL])
+            let migrated = try storage.migrateToICloud()
+            loadRooms()
+            if migrated > 0 || previous != rooms.map(\.id) { onChange?() }
         } catch {
-            showError("Failed to export rooms: \(error.localizedDescription)")
+            // Earlier rooms may already have been copied before the failure.
+            loadRooms()
+            if previous != rooms.map(\.id) { onChange?() }
+            showError(error.localizedDescription)
         }
     }
 
-    private func showExportOptions(for room: SavedRoom) {
-        let alert = UIAlertController(
-            title: room.name,
-            message: L10n.Export.chooseExport.localized,
-            preferredStyle: .actionSheet
-        )
-
-        // Export USDZ (3D Model)
-        let usdzURL = RoomStorageManager.shared.getUsdzURL(for: room)
-        if FileManager.default.fileExists(atPath: usdzURL.path) {
-            alert.addAction(UIAlertAction(title: L10n.Export.usdz.localized, style: .default) { [weak self] _ in
-                self?.shareItems([usdzURL])
-            })
+    private func loadRooms() {
+        rooms = storage.getSavedRooms()
+        selectedIDs.formIntersection(rooms.map(\.id))
+        if rooms.isEmpty {
+            search.isActive = false
+            search.searchBar.text = nil
+            navigationItem.searchController = nil
+            setEditing(false, animated: false)
+        } else {
+            navigationItem.searchController = search
         }
-
-        // Export OBJ (3D Model)
-        if FileManager.default.fileExists(atPath: usdzURL.path) {
-            alert.addAction(UIAlertAction(title: L10n.Export.obj.localized, style: .default) { [weak self] _ in
-                self?.exportAndShare(room: room, format: .obj)
-            })
-        }
-
-        // Export STL (3D Print)
-        if FileManager.default.fileExists(atPath: usdzURL.path) {
-            alert.addAction(UIAlertAction(title: L10n.Export.stl.localized, style: .default) { [weak self] _ in
-                self?.exportAndShare(room: room, format: .stl)
-            })
-        }
-
-        // Export SVG (Floor Plan Vector)
-        if RoomStorageManager.shared.loadFloorPlanData(for: room) != nil {
-            alert.addAction(UIAlertAction(title: L10n.Export.svg.localized, style: .default) { [weak self] _ in
-                self?.exportAndShare(room: room, format: .svg)
-            })
-        }
-
-        // Export DXF (CAD Floor Plan)
-        if RoomStorageManager.shared.loadFloorPlanData(for: room) != nil {
-            alert.addAction(UIAlertAction(title: L10n.Export.dxf.localized, style: .default) { [weak self] _ in
-                self?.exportAndShare(room: room, format: .dxf)
-            })
-        }
-
-        // Export IFC (BIM Model)
-        if FileManager.default.fileExists(atPath: usdzURL.path) {
-            alert.addAction(UIAlertAction(title: L10n.Export.ifc.localized, style: .default) { [weak self] _ in
-                self?.exportAndShare(room: room, format: .ifc)
-            })
-        }
-
-        // Export Floor Plan Image (PNG)
-        if let floorPlanImage = RoomStorageManager.shared.getFloorPlanImage(for: room) {
-            alert.addAction(UIAlertAction(title: L10n.Export.png.localized, style: .default) { [weak self] _ in
-                self?.shareItems([floorPlanImage])
-            })
-        }
-
-        // Export Both USDZ + Floor Plan
-        if FileManager.default.fileExists(atPath: usdzURL.path),
-           let floorPlanImage = RoomStorageManager.shared.getFloorPlanImage(for: room) {
-            alert.addAction(UIAlertAction(title: L10n.Export.both.localized, style: .default) { [weak self] _ in
-                self?.shareItems([usdzURL, floorPlanImage])
-            })
-        }
-
-        // View Floor Plan
-        if room.hasFloorPlan {
-            alert.addAction(UIAlertAction(title: L10n.FloorPlan.view.localized, style: .default) { [weak self] _ in
-                self?.showFloorPlanPreview(for: room)
-            })
-        }
-
-        alert.addAction(UIAlertAction(title: L10n.Common.cancel.localized, style: .cancel))
-
-        alert.popoverPresentationController?.sourceView = view
-        present(alert, animated: true)
+        applyFilter()
     }
 
-    private enum ExportFormat {
-        case obj
-        case stl
-        case svg
-        case dxf
-        case ifc
+    func updateSearchResults(for searchController: UISearchController) {
+        applyFilter()
     }
 
-    private func exportAndShare(room: SavedRoom, format: ExportFormat) {
-        // Show loading indicator
-        let loadingAlert = UIAlertController(title: L10n.Export.processing.localized, message: nil, preferredStyle: .alert)
-        present(loadingAlert, animated: true)
-
-        Task { @MainActor in
-            do {
-                let fileURL: URL
-                switch format {
-                case .obj:
-                    fileURL = try RoomStorageManager.shared.exportToOBJ(for: room)
-                case .stl:
-                    fileURL = try RoomStorageManager.shared.exportToSTL(for: room)
-                case .svg:
-                    fileURL = try RoomStorageManager.shared.exportToSVG(for: room)
-                case .dxf:
-                    fileURL = try RoomStorageManager.shared.exportToDXF(for: room)
-                case .ifc:
-                    fileURL = try RoomStorageManager.shared.exportToIFC(for: room)
-                }
-
-                loadingAlert.dismiss(animated: true) {
-                    self.shareItems([fileURL])
-                }
-            } catch {
-                loadingAlert.dismiss(animated: true) {
-                    self.showError(L10n.Export.error.localized)
-                }
+    private func applyFilter() {
+        let query = search.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        filteredRooms = query.isEmpty ? rooms : rooms.filter {
+            $0.name.localizedStandardContains(query) || $0.notes?.localizedStandardContains(query) == true
+        }
+        tableView.reloadData()
+        // A row number has no identity across search results or an iCloud refresh.
+        if isEditing {
+            for (index, room) in filteredRooms.enumerated() where selectedIDs.contains(room.id) {
+                tableView.selectRow(at: IndexPath(row: index, section: 0), animated: false, scrollPosition: .none)
             }
         }
+        if rooms.isEmpty {
+            var empty = UIContentUnavailableConfiguration.empty()
+            empty.image = UIImage(systemName: "square.3.layers.3d")
+            empty.imageProperties.tintColor = .systemBlue
+            empty.text = L10n.SavedRooms.empty.localized
+            contentUnavailableConfiguration = empty
+        } else if filteredRooms.isEmpty {
+            var empty = UIContentUnavailableConfiguration.search()
+            empty.text = "library.noResults".localized
+            contentUnavailableConfiguration = empty
+        } else {
+            contentUnavailableConfiguration = nil
+        }
+        updateActions()
     }
 
-    private func shareItems(_ items: [Any]) {
-        let activityVC = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        activityVC.popoverPresentationController?.sourceView = view
-        present(activityVC, animated: true)
-    }
+    // MARK: - Selection
 
-    private func showFloorPlanPreview(for room: SavedRoom) {
-        guard let image = RoomStorageManager.shared.getFloorPlanImage(for: room) else {
-            showError(L10n.FloorPlan.notFound.localized)
+    private func updateActions() {
+        if isEditing {
+            title = selectedIDs.isEmpty ? L10n.SavedRooms.selectRooms.localized
+                : L10n.SavedRooms.selectedCount.localized(selectedIDs.count)
+            navigationItem.leftBarButtonItem = nil
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                barButtonSystemItem: .cancel, target: self, action: #selector(toggleSelection))
+        } else {
+            title = L10n.SavedRooms.title.localized
+            let close = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeLibrary))
+            close.accessibilityIdentifier = "library.close"
+            navigationItem.leftBarButtonItem = close
+            let select = UIBarButtonItem(image: UIImage(systemName: "checklist"), style: .plain,
+                                         target: self, action: #selector(toggleSelection))
+            select.accessibilityLabel = L10n.SavedRooms.selectRooms.localized
+            select.accessibilityIdentifier = "library.select"
+            navigationItem.rightBarButtonItem = filteredRooms.isEmpty ? nil : select
+        }
+
+        guard isEditing, !selectedIDs.isEmpty else {
+            navigationController?.setToolbarHidden(true, animated: view.window != nil)
             return
         }
-
-        let previewVC = FloorPlanPreviewViewController(image: image, roomName: room.name)
-        let navController = UINavigationController(rootViewController: previewVC)
-        present(navController, animated: true)
+        let delete = UIBarButtonItem(barButtonSystemItem: .trash, target: self, action: #selector(deleteSelection))
+        delete.tintColor = .systemRed
+        delete.accessibilityLabel = L10n.SavedRooms.deleteSelected.localized
+        delete.accessibilityIdentifier = "library.delete"
+        let export = UIBarButtonItem(barButtonSystemItem: .action, target: self, action: #selector(exportSelection(_:)))
+        export.accessibilityLabel = L10n.SavedRooms.exportSelected.localized
+        export.accessibilityIdentifier = "library.export"
+        var items = [delete, UIBarButtonItem.flexibleSpace()]
+        if selectedIDs.count == 1 {
+            let edit = UIBarButtonItem(title: L10n.Common.edit.localized, style: .plain,
+                                       target: self, action: #selector(editSelection))
+            edit.accessibilityIdentifier = "library.edit"
+            items.append(contentsOf: [edit, .flexibleSpace()])
+        }
+        items.append(export)
+        setToolbarItems(items, animated: false)
+        navigationController?.setToolbarHidden(false, animated: true)
     }
 
-    private func deleteRoom(_ room: SavedRoom, at indexPath: IndexPath) {
-        try? RoomStorageManager.shared.deleteRoom(room)
-        savedRooms.remove(at: indexPath.row)
-        tableView.deleteRows(at: [indexPath], with: .automatic)
-        updateNavigationButtons()
+    @objc private func closeLibrary() {
+        navigationController?.presentingViewController?.dismiss(animated: true)
     }
 
-    private func showError(_ message: String) {
-        let alert = UIAlertController(title: L10n.Common.error.localized, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
-        present(alert, animated: true)
-    }
-}
-
-// MARK: - UITableViewDataSource
-
-extension SavedRoomsViewController: UITableViewDataSource {
-
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        savedRooms.count
+    @objc private func toggleSelection() {
+        search.searchBar.resignFirstResponder()
+        selectedIDs.removeAll()
+        setEditing(!isEditing, animated: true)
+        applyFilter()
     }
 
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: SavedRoomCell.reuseIdentifier, for: indexPath) as! SavedRoomCell
-        cell.configure(with: savedRooms[indexPath.row])
-        return cell
+    @objc private func editSelection() {
+        if let room = selection.first { editRoom(room) }
     }
-}
 
-// MARK: - UITableViewDelegate
+    @objc private func deleteSelection() {
+        confirmDelete(selection)
+    }
 
-extension SavedRoomsViewController: UITableViewDelegate {
+    @objc private func exportSelection(_ sender: UIBarButtonItem) {
+        let selected = selection
+        guard !selected.isEmpty else { return }
+        do {
+            let folder = try storage.exportMultipleRooms(selected)
+            let share = UIActivityViewController(activityItems: [folder], applicationActivities: nil)
+            share.popoverPresentationController?.barButtonItem = sender
+            share.completionWithItemsHandler = { [weak self] _, _, _, error in
+                try? FileManager.default.removeItem(at: folder)
+                if let error { self?.showError(error.localizedDescription) }
+            }
+            showFromLibrary(share)
+        } catch {
+            showError(error.localizedDescription)
+        }
+    }
 
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        if isSelectMode {
-            selectedRooms.insert(indexPath)
-            updateToolbar()
+    // MARK: - Editing
+
+    private func confirmDelete(_ selected: [SavedRoom]) {
+        guard let first = selected.first else { return }
+        let title: String
+        let message: String
+        if selected.count == 1 {
+            title = L10n.SavedRooms.DeleteConfirm.title.localized
+            message = L10n.SavedRooms.DeleteConfirm.message.localized(first.name)
         } else {
-            tableView.deselectRow(at: indexPath, animated: true)
-            let room = savedRooms[indexPath.row]
-            let viewerVC = RoomViewerViewController(savedRoom: room)
-            let navController = UINavigationController(rootViewController: viewerVC)
-            navController.modalPresentationStyle = .fullScreen
-            present(navController, animated: true)
+            title = L10n.SavedRooms.DeleteSelected.title.localized
+            let names = selected.prefix(5).map(\.name).joined(separator: "\n")
+            message = L10n.SavedRooms.DeleteSelected.message.localized(selected.count)
+                + "\n\n" + names + (selected.count > 5 ? "\n…" : "")
         }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L10n.Common.cancel.localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: L10n.Common.delete.localized, style: .destructive) { [weak self] _ in
+            self?.deleteRooms(selected)
+        })
+        showFromLibrary(alert)
     }
 
-    func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
-        if isSelectMode {
-            selectedRooms.remove(indexPath)
-            updateToolbar()
+    private func deleteRooms(_ selected: [SavedRoom]) {
+        var failures: [String] = []
+        for room in selected {
+            do {
+                try storage.deleteRoom(room)
+                selectedIDs.remove(room.id)
+            } catch {
+                failures.append("\(room.name)\n\(error.localizedDescription)")
+            }
         }
-    }
-
-    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard !isSelectMode else { return nil }
-
-        let deleteAction = UIContextualAction(style: .destructive, title: L10n.Common.delete.localized) { [weak self] _, _, completion in
-            guard let self = self else { return }
-            self.deleteRoom(self.savedRooms[indexPath.row], at: indexPath)
-            completion(true)
+        if failures.isEmpty { setEditing(false, animated: true) }
+        loadRooms()
+        if failures.count < selected.count { onChange?() }
+        if !failures.isEmpty {
+            showError(failures.joined(separator: "\n\n"), title: L10n.SavedRooms.deleteError.localized)
         }
-
-        let editAction = UIContextualAction(style: .normal, title: L10n.Common.edit.localized) { [weak self] _, _, completion in
-            guard let self = self else { return }
-            self.editRoom(self.savedRooms[indexPath.row])
-            completion(true)
-        }
-        editAction.backgroundColor = .systemBlue
-
-        return UISwipeActionsConfiguration(actions: [deleteAction, editAction])
     }
 
     private func editRoom(_ room: SavedRoom) {
         let alert = UIAlertController(title: L10n.Common.edit.localized, message: nil, preferredStyle: .alert)
-
-        // Add name text field
-        alert.addTextField { textField in
-            textField.text = room.name
-            textField.placeholder = L10n.SavedRooms.roomNamePlaceholder.localized
+        alert.addTextField { field in
+            field.text = room.name
+            field.placeholder = L10n.SavedRooms.roomNamePlaceholder.localized
+            field.accessibilityLabel = field.placeholder
+            field.accessibilityIdentifier = "library.name"
+            field.clearButtonMode = .whileEditing
+            field.autocapitalizationType = .sentences
         }
-
-        // Add notes text field
-        alert.addTextField { textField in
-            textField.text = room.notes
-            textField.placeholder = "Notes (optional)"
+        alert.addTextField { field in
+            field.text = room.notes
+            field.placeholder = "library.notes".localized
+            field.accessibilityLabel = field.placeholder
+            field.accessibilityIdentifier = "library.notes"
+            field.clearButtonMode = .whileEditing
+            field.autocapitalizationType = .sentences
         }
-
-        // Save action
-        alert.addAction(UIAlertAction(title: L10n.Common.save.localized, style: .default) { [weak self, weak alert] _ in
-            guard let self = self,
-                  let nameField = alert?.textFields?[0],
-                  let notesField = alert?.textFields?[1] else { return }
-
-            var updatedRoom = room
-            updatedRoom.name = nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? room.name
-            updatedRoom.notes = notesField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-            if updatedRoom.notes?.isEmpty == true {
-                updatedRoom.notes = nil
-            }
-
-            do {
-                try RoomStorageManager.shared.updateRoom(updatedRoom)
-                self.loadSavedRooms() // Reload to show changes
-            } catch {
-                self.showError("Failed to update room: \(error.localizedDescription)")
-            }
-        })
-
-        // Cancel action
         alert.addAction(UIAlertAction(title: L10n.Common.cancel.localized, style: .cancel))
-
-        present(alert, animated: true)
-    }
-}
-
-// MARK: - SavedRoomCell
-
-class SavedRoomCell: UITableViewCell {
-
-    static let reuseIdentifier = "SavedRoomCell"
-
-    private let thumbnailImageView = UIImageView()
-    private let nameLabel = UILabel()
-    private let dateLabel = UILabel()
-    private let summaryLabel = UILabel()
-    private let dimensionsLabel = UILabel()
-
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: .default, reuseIdentifier: reuseIdentifier)
-        accessoryType = .disclosureIndicator
-        setupCustomLayout()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupCustomLayout() {
-        // Thumbnail
-        thumbnailImageView.translatesAutoresizingMaskIntoConstraints = false
-        thumbnailImageView.contentMode = .scaleAspectFit
-        thumbnailImageView.backgroundColor = .secondarySystemBackground
-        thumbnailImageView.layer.cornerRadius = 8
-        thumbnailImageView.clipsToBounds = true
-        contentView.addSubview(thumbnailImageView)
-
-        // Labels stack
-        let labelsStack = UIStackView()
-        labelsStack.translatesAutoresizingMaskIntoConstraints = false
-        labelsStack.axis = .vertical
-        labelsStack.spacing = 2
-        labelsStack.alignment = .leading
-        contentView.addSubview(labelsStack)
-
-        nameLabel.font = .systemFont(ofSize: 16, weight: .semibold)
-        dateLabel.font = .systemFont(ofSize: 13)
-        dateLabel.textColor = .secondaryLabel
-        summaryLabel.font = .systemFont(ofSize: 13)
-        summaryLabel.textColor = .secondaryLabel
-        dimensionsLabel.font = .systemFont(ofSize: 12)
-        dimensionsLabel.textColor = .tertiaryLabel
-
-        labelsStack.addArrangedSubview(nameLabel)
-        labelsStack.addArrangedSubview(dateLabel)
-        labelsStack.addArrangedSubview(summaryLabel)
-        labelsStack.addArrangedSubview(dimensionsLabel)
-
-        NSLayoutConstraint.activate([
-            thumbnailImageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            thumbnailImageView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            thumbnailImageView.widthAnchor.constraint(equalToConstant: 60),
-            thumbnailImageView.heightAnchor.constraint(equalToConstant: 60),
-            thumbnailImageView.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 8),
-            thumbnailImageView.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -8),
-
-            labelsStack.leadingAnchor.constraint(equalTo: thumbnailImageView.trailingAnchor, constant: 12),
-            labelsStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -40),
-            labelsStack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            labelsStack.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 8),
-            labelsStack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -8)
-        ])
-    }
-
-    func configure(with room: SavedRoom) {
-        // Show room type icon + name
-        let roomTypeIcon = room.roomType.icon
-        nameLabel.text = "\(roomTypeIcon) \(room.name)"
-
-        dateLabel.text = room.formattedDate
-        summaryLabel.text = room.summary
-        dimensionsLabel.text = room.dimensionsSummary
-
-        // Load floor plan thumbnail
-        if let image = RoomStorageManager.shared.getFloorPlanImage(for: room) {
-            thumbnailImageView.image = image
-        } else {
-            thumbnailImageView.image = UIImage(systemName: "square.3.layers.3d")
-            thumbnailImageView.tintColor = .systemGray
+        let save = UIAlertAction(title: L10n.Common.save.localized, style: .default) { [weak self, weak alert] _ in
+            guard let self, let fields = alert?.textFields else { return }
+            var edited = room
+            edited.name = fields[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? room.name
+            let notes = fields[1].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            edited.notes = notes.isEmpty ? nil : notes
+            do {
+                try self.storage.updateRoom(edited)
+                self.selectedIDs.removeAll()
+                self.setEditing(false, animated: true)
+                self.loadRooms()
+                self.onChange?()
+            } catch {
+                self.loadRooms()
+                self.showError(error.localizedDescription)
+            }
         }
+        alert.addAction(save)
+        alert.preferredAction = save
+        if let name = alert.textFields?.first {
+            name.addAction(UIAction { [weak name, weak save] _ in
+                save?.isEnabled = name?.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            }, for: .editingChanged)
+        }
+        showFromLibrary(alert)
+    }
 
-        dimensionsLabel.isHidden = room.dimensionsSummary.isEmpty
+    private func showError(_ message: String, title: String = L10n.Common.error.localized) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
+        showFromLibrary(alert)
+    }
+
+    private func showFromLibrary(_ screen: UIViewController) {
+        search.searchBar.resignFirstResponder()
+        let presenter: UIViewController = search.isActive ? search : self
+        // A failed edit or share can report its error while its sheet is closing.
+        if let sheet = presenter.presentedViewController, sheet.isBeingDismissed,
+           let transition = sheet.transitionCoordinator,
+           transition.animate(alongsideTransition: nil, completion: { [weak self] _ in
+               self?.showFromLibrary(screen)
+           }) { return }
+        presenter.present(screen, animated: true)
+    }
+
+    // MARK: - Table
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        filteredRooms.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: SavedRoomCell.reuseIdentifier, for: indexPath)
+        let room = filteredRooms[indexPath.row]
+        (cell as? SavedRoomCell)?.configure(with: room, preview: storage.getFloorPlanURL(for: room))
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let room = filteredRooms[indexPath.row]
+        if isEditing {
+            selectedIDs.insert(room.id)
+            updateActions()
+        } else {
+            tableView.deselectRow(at: indexPath, animated: true)
+            let viewer = UINavigationController(rootViewController: RoomViewerViewController(savedRoom: room, storage: storage))
+            viewer.modalPresentationStyle = .fullScreen
+            showFromLibrary(viewer)
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
+        guard isEditing else { return }
+        selectedIDs.remove(filteredRooms[indexPath.row].id)
+        updateActions()
+    }
+
+    override func tableView(_ tableView: UITableView,
+                            trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard !isEditing else { return nil }
+        let room = filteredRooms[indexPath.row]
+        let delete = UIContextualAction(style: .destructive, title: L10n.Common.delete.localized) { [weak self] _, _, done in
+            done(false)
+            self?.confirmDelete([room])
+        }
+        delete.image = UIImage(systemName: "trash")
+        let edit = UIContextualAction(style: .normal, title: L10n.Common.edit.localized) { [weak self] _, _, done in
+            done(true)
+            self?.editRoom(room)
+        }
+        edit.image = UIImage(systemName: "pencil")
+        edit.backgroundColor = .systemBlue
+        let actions = UISwipeActionsConfiguration(actions: [delete, edit])
+        actions.performsFirstActionWithFullSwipe = false
+        return actions
     }
 }
 
-// MARK: - FloorPlanPreviewViewController
+private final class SavedRoomCell: UITableViewCell {
+    static let reuseIdentifier = "SavedRoomCell"
+    private var thumbnail: Task<Void, Never>?
 
-class FloorPlanPreviewViewController: UIViewController {
-
-    private let imageView = UIImageView()
-    private let image: UIImage
-    private let roomName: String
-
-    init(image: UIImage, roomName: String) {
-        self.image = image
-        self.roomName = roomName
-        super.init(nibName: nil, bundle: nil)
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        thumbnail?.cancel()
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    func configure(with room: SavedRoom, preview: URL?) {
+        thumbnail?.cancel()
+        accessibilityIdentifier = "library.room.\(room.id)"
+        accessoryType = .disclosureIndicator
+        var content = UIListContentConfiguration.subtitleCell()
+        content.directionalLayoutMargins.top = 14
+        content.directionalLayoutMargins.bottom = 14
+        content.imageToTextPadding = 14
+        content.textToSecondaryTextVerticalPadding = 5
+        content.text = room.name
+        content.textProperties.font = .preferredFont(forTextStyle: .headline)
+        content.textProperties.adjustsFontForContentSizeCategory = true
+        content.textProperties.numberOfLines = 0
+
+        let area = room.floorArea > 0 ? L10n.SavedRooms.area.localized(room.floorArea) : ""
+        let size = [area, room.dimensionsSummary].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        let details: [String?] = [size.isEmpty ? room.summary : size, room.formattedDate, room.notes]
+        content.secondaryText = details.compactMap { $0 }.joined(separator: "\n")
+        content.secondaryTextProperties.font = .preferredFont(forTextStyle: .subheadline)
+        content.secondaryTextProperties.adjustsFontForContentSizeCategory = true
+        content.secondaryTextProperties.color = .secondaryLabel
+        content.secondaryTextProperties.numberOfLines = 0
+        content.image = UIImage(systemName: room.roomType.librarySymbol)
+        content.imageProperties.preferredSymbolConfiguration = .init(textStyle: .title2)
+        content.imageProperties.tintColor = .systemBlue
+        content.imageProperties.cornerRadius = 12
+        content.imageProperties.reservedLayoutSize = CGSize(width: 58, height: 58)
+        content.imageProperties.maximumSize = CGSize(width: 58, height: 58)
+        contentConfiguration = content
+
+        guard let preview else { return }
+        thumbnail = Task { [weak self] in
+            guard let image = UIImage(contentsOfFile: preview.path),
+                  let small = await image.byPreparingThumbnail(ofSize: CGSize(width: 174, height: 174)),
+                  !Task.isCancelled, var current = self?.contentConfiguration as? UIListContentConfiguration else { return }
+            current.image = small
+            self?.contentConfiguration = current
+        }
     }
+}
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        setupUI()
-    }
-
-    private func setupUI() {
-        title = roomName
-        view.backgroundColor = .systemBackground
-
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .done,
-            target: self,
-            action: #selector(dismissView)
-        )
-
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .action,
-            target: self,
-            action: #selector(shareImage)
-        )
-
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        imageView.contentMode = .scaleAspectFit
-        imageView.image = image
-        view.addSubview(imageView)
-
-        NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
-            imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            imageView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
-        ])
-    }
-
-    @objc private func dismissView() {
-        dismiss(animated: true)
-    }
-
-    @objc private func shareImage() {
-        let activityVC = UIActivityViewController(activityItems: [image], applicationActivities: nil)
-        activityVC.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
-        present(activityVC, animated: true)
+private extension RoomTypeDetector.RoomType {
+    var librarySymbol: String {
+        switch self {
+        case .kitchen: return "stove"
+        case .bedroom: return "bed.double"
+        case .bathroom: return "shower"
+        case .livingRoom: return "sofa"
+        case .diningRoom: return "fork.knife"
+        case .office: return "desktopcomputer"
+        case .unknown: return "square.3.layers.3d"
+        }
     }
 }

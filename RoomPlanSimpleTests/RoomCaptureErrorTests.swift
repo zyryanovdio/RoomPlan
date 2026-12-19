@@ -21,28 +21,27 @@ final class RoomCaptureErrorTests: XCTestCase {
     func testExportFailedErrorDescription() {
         let underlying = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Test error"])
         let error = RoomCaptureError.exportFailed(underlying: underlying)
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.contains("export"))
+        XCTAssertTrue(error.localizedDescription.contains(underlying.localizedDescription))
+        XCTAssertTrue(error.localizedDescription.contains(L10n.Scan.Error.exportFailed.localized))
     }
 
     func testSessionFailedErrorDescription() {
         let underlying = NSError(domain: "test", code: 2, userInfo: nil)
         let error = RoomCaptureError.sessionFailed(underlying: underlying)
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.lowercased().contains("session"))
+        XCTAssertTrue(error.localizedDescription.contains(underlying.localizedDescription))
+        XCTAssertTrue(error.localizedDescription.contains(L10n.Scan.Error.sessionFailed.localized))
     }
 
     func testProcessingFailedErrorDescription() {
         let underlying = NSError(domain: "test", code: 3, userInfo: nil)
         let error = RoomCaptureError.processingFailed(underlying: underlying)
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.lowercased().contains("process"))
+        XCTAssertTrue(error.localizedDescription.contains(underlying.localizedDescription))
+        XCTAssertTrue(error.localizedDescription.contains(L10n.Scan.failed.localized))
     }
 
     func testDeviceNotSupportedErrorDescription() {
         let error = RoomCaptureError.deviceNotSupported
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.lowercased().contains("support"))
+        XCTAssertEqual(error.localizedDescription, L10n.Scan.Error.deviceNotSupported.localized)
     }
 
     // MARK: - Recovery Suggestion Tests
@@ -65,15 +64,18 @@ final class RoomCaptureErrorTests: XCTestCase {
     // MARK: - Export Format Tests
 
     func testExportFormatCases() {
-        XCTAssertEqual(ExportFormat.allCases.count, 2)
-        XCTAssertTrue(ExportFormat.allCases.contains(.parametric))
-        XCTAssertTrue(ExportFormat.allCases.contains(.mesh))
+        XCTAssertEqual(Set(ExportFormat.allCases), [.parametric, .model, .mesh, .obj, .stl, .ifc])
+        XCTAssertEqual(Set(ExportFormat.allCases.filter(\.requiresConversion)), [.obj, .stl])
+        XCTAssertEqual(ExportFormat.allCases.filter(\.isIfcExport), [.ifc])
     }
 
     func testExportFormatFileExtension() {
-        for format in ExportFormat.allCases {
+        for format in [ExportFormat.parametric, .model, .mesh] {
             XCTAssertEqual(format.fileExtension, "usdz")
         }
+        XCTAssertEqual(ExportFormat.obj.fileExtension, "obj")
+        XCTAssertEqual(ExportFormat.stl.fileExtension, "stl")
+        XCTAssertEqual(ExportFormat.ifc.fileExtension, "ifc")
     }
 
     func testExportFormatRawValues() {

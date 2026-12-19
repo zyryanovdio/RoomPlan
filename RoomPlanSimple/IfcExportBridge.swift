@@ -40,7 +40,7 @@ final class IfcExportBridge {
                 ),
                 rotation: Double(element.rotation),
                 label: element.label,
-                height: 0 // Use defaults from the Rust library
+                height: Double(element.height ?? 0)
             )
         }
     }
@@ -52,6 +52,10 @@ final class IfcExportBridge {
     ///   - roomName: Optional name for the project (defaults to "RoomPlan Export").
     /// - Returns: IFC 2x3 STEP file content as a string.
     static func generateIFC(from data: FloorPlanData, roomName: String? = nil) -> String {
+        guard data.hasUsableGeometry,
+              data.elements.allSatisfy({ ($0.height ?? 0).isFinite && ($0.height ?? 0) >= 0 }) else {
+            return ""
+        }
         let writer = IfcWriter()
 
         let elements = convertElements(data)
@@ -94,6 +98,7 @@ final class IfcExportBridge {
     ///   - roomName: Optional name for the project.
     static func writeIFC(from data: FloorPlanData, to url: URL, roomName: String? = nil) throws {
         let content = generateIFC(from: data, roomName: roomName)
+        guard !content.isEmpty else { throw RoomCaptureError.noScanData }
         try content.write(to: url, atomically: true, encoding: .utf8)
     }
 }

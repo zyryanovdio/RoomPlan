@@ -5,9 +5,8 @@
   Localized permission messages
 */
 
-"NSCameraUsageDescription" = "This app requires access to your camera to use the LiDAR scanner. This is used to create a model of your room for planning purposes. Your camera images and LiDAR data are only used for this purpose and are not stored or shared.";
+"NSCameraUsageDescription" = "RoomPlan uses the camera to scan rooms and take photos. Scans and photos are saved on this device or in iCloud when sync is enabled.";
 
-"NSLocationWhenInUseUsageDescription" = "Location access is required to track WiFi signal strength during room scanning. This allows mapping WiFi coverage throughout the scanned space. Your location data is only used locally and is not shared.";
 
 "CFBundleDisplayName" = "RoomPlan";
 "CFBundleName" = "RoomPlanSimple";

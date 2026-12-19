@@ -13,7 +13,17 @@ final class AppSettings {
     // MARK: - Singleton
 
     static let shared = AppSettings()
-    private init() {}
+    private init() {
+        languageBundle = Self.bundle(for: appLanguage)
+    }
+
+    private(set) var languageBundle = Bundle.main
+
+    private static func bundle(for language: AppLanguage) -> Bundle {
+        guard language != .system,
+              let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj") else { return .main }
+        return Bundle(path: path) ?? .main
+    }
 
     // MARK: - UserDefaults Keys
 
@@ -42,7 +52,7 @@ final class AppSettings {
         }
     }
 
-    /// Enable WiFi tracking by default when starting a scan
+    /// Include a simulated Wi-Fi heatmap in new scans.
     var defaultWifiTracking: Bool {
         get { UserDefaults.standard.bool(forKey: Keys.defaultWifiTracking) }
         set {
@@ -101,7 +111,7 @@ final class AppSettings {
         var displayName: String {
             switch self {
             case .system:
-                return "System Default".localized
+                return L10n.Settings.AppLanguage.systemDefault.localized
             case .english:
                 return "English"
             case .chinese:
@@ -131,32 +141,11 @@ final class AppSettings {
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: Keys.appLanguage)
-            applyLanguage(newValue)
+            // Clear the previous release’s override, leaving system UI to iOS.
+            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+            languageBundle = Self.bundle(for: newValue)
             NotificationCenter.default.post(name: .languageDidChange, object: nil)
         }
-    }
-
-    /// Apply the language setting
-    private func applyLanguage(_ language: AppLanguage) {
-        switch language {
-        case .system:
-            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
-        case .english:
-            UserDefaults.standard.set(["en"], forKey: "AppleLanguages")
-        case .chinese:
-            UserDefaults.standard.set(["zh-Hans"], forKey: "AppleLanguages")
-        case .russian:
-            UserDefaults.standard.set(["ru"], forKey: "AppleLanguages")
-        case .german:
-            UserDefaults.standard.set(["de"], forKey: "AppleLanguages")
-        case .french:
-            UserDefaults.standard.set(["fr"], forKey: "AppleLanguages")
-        case .spanish:
-            UserDefaults.standard.set(["es"], forKey: "AppleLanguages")
-        case .portugueseBR:
-            UserDefaults.standard.set(["pt-BR"], forKey: "AppleLanguages")
-        }
-        UserDefaults.standard.synchronize()
     }
 
     // MARK: - iCloud Availability

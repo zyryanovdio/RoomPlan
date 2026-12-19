@@ -10,6 +10,7 @@
 		210E2D042EE7570C004EBBD5 /* WiFiOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210E2D032EE7570C004EBBD5 /* WiFiOverlayView.swift */; };
 		210E2D052EE7570C004EBBD5 /* RFPropagationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210E2D022EE7570C004EBBD5 /* RFPropagationModel.swift */; };
 		213F69B22A128836000BE6B0 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 213F69B02A128836000BE6B0 /* LaunchScreen.storyboard */; };
+		D1300001AA00000000000001 /* LivingRoom.usdz in Resources */ = {isa = PBXBuildFile; fileRef = D1300002AA00000000000001 /* LivingRoom.usdz */; };
 		71B6638528D0CABC00635A15 /* UnsupportedDevice.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 71B6638328D0CABC00635A15 /* UnsupportedDevice.storyboard */; };
 		ACEF94B12820AD2300776A9D /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACEF94B02820AD2300776A9D /* AppDelegate.swift */; };
 		ACEF94B32820AD2300776A9D /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACEF94B22820AD2300776A9D /* SceneDelegate.swift */; };
@@ -34,6 +35,7 @@
 		CC000001DEADBEEF0000000F /* FloorPlanExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000F /* FloorPlanExporter.swift */; };
 		CC000001DEADBEEF00000010 /* Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000010 /* Secrets.swift */; };
 		CC000001DEADBEEF00000011 /* HomeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000011 /* HomeViewController.swift */; };
+		CC000001DA7ACAFE00000051 /* ExampleRoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DA7ACAFE00000051 /* ExampleRoom.swift */; };
 		CC000001DEADBEEF00000012 /* HelpViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000012 /* HelpViewController.swift */; };
 		CC000001DEADBEEF00000013 /* RoomViewerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000013 /* RoomViewerViewController.swift */; };
 		CC000001DEADBEEF00000014 /* LocalizationHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000014 /* LocalizationHelper.swift */; };
@@ -97,6 +99,8 @@
 		CC000002DEADBEEF0000000F /* FloorPlanExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorPlanExporter.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000010 /* Secrets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Secrets.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000011 /* HomeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewController.swift; sourceTree = "<group>"; };
+		CC000002DA7ACAFE00000051 /* ExampleRoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExampleRoom.swift; sourceTree = "<group>"; };
+		D1300002AA00000000000001 /* LivingRoom.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = LivingRoom.usdz; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000012 /* HelpViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000013 /* RoomViewerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomViewerViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000014 /* LocalizationHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationHelper.swift; sourceTree = "<group>"; };
@@ -198,6 +202,8 @@
 				CC000002DEADBEEF00000003 /* ScanStatistics.swift */,
 				ACEF94C52820AF6600776A9D /* OnboardingViewController.swift */,
 				CC000002DEADBEEF00000011 /* HomeViewController.swift */,
+				CC000002DA7ACAFE00000051 /* ExampleRoom.swift */,
+				D1300002AA00000000000001 /* LivingRoom.usdz */,
 				CC000002DEADBEEF00000012 /* HelpViewController.swift */,
 				ACEF94B42820AD2300776A9D /* RoomCaptureViewController.swift */,
 				CC000002DEADBEEF00000013 /* RoomViewerViewController.swift */,
@@ -373,6 +379,7 @@
 			files = (
 				71B6638528D0CABC00635A15 /* UnsupportedDevice.storyboard in Resources */,
 				213F69B22A128836000BE6B0 /* LaunchScreen.storyboard in Resources */,
+				D1300001AA00000000000001 /* LivingRoom.usdz in Resources */,
 				ACEF94BA2820AD2400776A9D /* Assets.xcassets in Resources */,
 				ACEF94B82820AD2300776A9D /* Main.storyboard in Resources */,
 				CC000001DEADBEEF00000015 /* Localizable.strings in Resources */,
@@ -425,6 +432,7 @@
 				CC000001DEADBEEF0000000F /* FloorPlanExporter.swift in Sources */,
 				CC000001DEADBEEF00000010 /* Secrets.swift in Sources */,
 				CC000001DEADBEEF00000011 /* HomeViewController.swift in Sources */,
+				CC000001DA7ACAFE00000051 /* ExampleRoom.swift in Sources */,
 				CC000001DEADBEEF00000012 /* HelpViewController.swift in Sources */,
 				CC000001DEADBEEF00000013 /* RoomViewerViewController.swift in Sources */,
 				CC000001DEADBEEF00000014 /* LocalizationHelper.swift in Sources */,
@@ -643,7 +651,6 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = U4GT5CZ7J7;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -660,7 +667,6 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -707,7 +713,6 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = U4GT5CZ7J7;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -718,7 +723,6 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -732,6 +736,7 @@
 		};
 		ACEF94C22820AD2400776A9D /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 35A95C3C90A8D7FA01AA694A /* SampleCode.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -742,9 +747,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = RoomPlanSimple/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "RoomCaptureView Requires Camera Access";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UIMainStoryboardFile = Main;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -753,7 +756,6 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.2;
-				PRODUCT_BUNDLE_IDENTIFIER = trahe.eu.RoomPlanSimple;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
@@ -765,6 +767,7 @@
 		};
 		ACEF94C32820AD2400776A9D /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 35A95C3C90A8D7FA01AA694A /* SampleCode.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -775,9 +778,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = RoomPlanSimple/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "RoomCaptureView Requires Camera Access";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UIMainStoryboardFile = Main;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -786,7 +787,6 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.2;
-				PRODUCT_BUNDLE_IDENTIFIER = trahe.eu.RoomPlanSimple;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;

@@ -6,6 +6,7 @@ Scan statistics and room geometry utilities (Issue #14 - extracted component).
 */
 
 import RoomPlan
+import simd
 
 // MARK: - Scan Statistics
 
@@ -32,43 +33,44 @@ struct ScanStatistics: Sendable {
 
     var summary: String {
         var parts: [String] = []
-        if wallCount > 0 { parts.append("\(wallCount) wall\(wallCount == 1 ? "" : "s")") }
-        if doorCount > 0 { parts.append("\(doorCount) door\(doorCount == 1 ? "" : "s")") }
-        if windowCount > 0 { parts.append("\(windowCount) window\(windowCount == 1 ? "" : "s")") }
-        if objectCount > 0 { parts.append("\(objectCount) object\(objectCount == 1 ? "" : "s")") }
-        if floorArea > 0 { parts.append(String(format: "%.1f m² floor", floorArea)) }
+        let appLanguage = AppSettings.shared.appLanguage
+        let english = appLanguage == .english || (appLanguage == .system && Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true)
+        func addCount(_ count: Int, _ key: String, singular: String) {
+            guard count > 0 else { return }
+            parts.append(english && count == 1 ? "1 \(singular)" : key.localized(count))
+        }
+        addCount(wallCount, L10n.SavedRooms.walls, singular: "wall")
+        addCount(doorCount, L10n.SavedRooms.doors, singular: "door")
+        addCount(windowCount, L10n.SavedRooms.windows, singular: "window")
+        addCount(objectCount, L10n.SavedRooms.objects, singular: "object")
+        if openingCount > 0 { parts.append("\(L10n.Stats.openingCount.localized) · \(openingCount)") }
+        if floorArea > 0 { parts.append(L10n.SavedRooms.area.localized(floorArea)) }
         return parts.isEmpty ? AppConstants.Strings.noElementsDetected : parts.joined(separator: ", ")
     }
 
     var detailedSummary: String {
         var lines: [String] = []
-
-        // Dimensions
-        if roomWidth > 0 && roomDepth > 0 {
-            lines.append(String(format: "Dimensions: %.2f × %.2f m", roomWidth, roomDepth))
+        if roomWidth > 0, roomDepth > 0 {
+            lines.append(L10n.SavedRooms.dimensions.localized(roomWidth, roomDepth))
         }
-        if roomHeight > 0 {
-            lines.append(String(format: "Ceiling Height: %.2f m", roomHeight))
+        func addMeasurement(_ key: String, _ value: Float, _ unit: Unit) {
+            guard value > 0 else { return }
+            let formatter = MeasurementFormatter()
+            formatter.unitOptions = .providedUnit
+            formatter.numberFormatter.maximumFractionDigits = 2
+            let measurement = Measurement(value: Double(value), unit: unit)
+            lines.append("\(key.localized)  \(formatter.string(from: measurement))")
         }
-
-        // Areas
-        if floorArea > 0 {
-            lines.append(String(format: "Floor Area: %.2f m² (%.0f sq ft)", floorArea, floorArea * 10.764))
+        addMeasurement(L10n.Stats.height, roomHeight, UnitLength.meters)
+        addMeasurement(L10n.Stats.floorArea, floorArea, UnitArea.squareMeters)
+        addMeasurement(L10n.Stats.wallArea, wallArea, UnitArea.squareMeters)
+        addMeasurement(L10n.Stats.volume, volume, UnitVolume.cubicMeters)
+        if totalElements > 0 {
+            var counts = self
+            counts.floorArea = 0
+            lines.append("")
+            lines.append(counts.summary)
         }
-        if wallArea > 0 {
-            lines.append(String(format: "Wall Area: %.2f m²", wallArea))
-        }
-        if volume > 0 {
-            lines.append(String(format: "Volume: %.2f m³", volume))
-        }
-
-        // Elements
-        lines.append("")
-        lines.append("Elements: \(wallCount) walls, \(doorCount) doors, \(windowCount) windows")
-        if objectCount > 0 {
-            lines.append("Furniture: \(objectCount) object\(objectCount == 1 ? "" : "s")")
-        }
-
         return lines.joined(separator: "\n")
     }
 
@@ -99,60 +101,41 @@ struct ScanStatistics: Sendable {
 
 enum RoomGeometry {
 
-    /// Calculate approximate floor area from room walls
-    static func calculateApproximateFloorArea(from room: CapturedRoom) -> Float {
-        guard !room.walls.isEmpty else { return 0 }
-
-        // Get bounding box from wall positions
-        var minX: Float = .greatestFiniteMagnitude
-        var maxX: Float = -.greatestFiniteMagnitude
-        var minZ: Float = .greatestFiniteMagnitude
-        var maxZ: Float = -.greatestFiniteMagnitude
-
-        for wall in room.walls {
-            let position = wall.transform.columns.3
-            let halfWidth = wall.dimensions.x / 2
-
-            minX = min(minX, position.x - halfWidth)
-            maxX = max(maxX, position.x + halfWidth)
-            minZ = min(minZ, position.z - halfWidth)
-            maxZ = max(maxZ, position.z + halfWidth)
+    /// A floor polygon can be concave and RoomPlan reports its corners in local
+    /// coordinates. The magnitude of the vector area is invariant under rotation.
+    static func polygonArea(_ corners: [SIMD3<Float>]) -> Float {
+        guard corners.count >= 3, let origin = corners.first else { return 0 }
+        var normal = SIMD3<Float>.zero
+        for i in 1..<(corners.count - 1) {
+            normal += simd_cross(corners[i] - origin, corners[i + 1] - origin)
         }
-
-        let width = maxX - minX
-        let depth = maxZ - minZ
-
-        return width * depth
+        let area = simd_length(normal) / 2
+        return area.isFinite ? area : 0
     }
 
-    /// Get room bounding box dimensions
+    static func calculateApproximateFloorArea(from room: CapturedRoom) -> Float {
+        let measuredArea = room.floors.reduce(Float.zero) { $0 + polygonArea($1.polygonCorners) }
+        if measuredArea > 0 { return measuredArea }
+        // Incomplete scans may only have walls. Use their projected extents
+        // as an approximation rather than adding each wall's length to both axes.
+        let bounds = getBoundingBox(from: room)
+        return bounds.width * bounds.depth
+    }
+
     static func getBoundingBox(from room: CapturedRoom) -> (width: Float, height: Float, depth: Float) {
         guard !room.walls.isEmpty else { return (0, 0, 0) }
 
-        var minX: Float = .greatestFiniteMagnitude
-        var maxX: Float = -.greatestFiniteMagnitude
+        let walls = room.walls.map { FloorPlanElement.surface($0, type: .wall) }
+        let bounds = FloorPlanData.calculateBoundingBox(elements: walls)
         var minY: Float = .greatestFiniteMagnitude
         var maxY: Float = -.greatestFiniteMagnitude
-        var minZ: Float = .greatestFiniteMagnitude
-        var maxZ: Float = -.greatestFiniteMagnitude
-
         for wall in room.walls {
-            let position = wall.transform.columns.3
-            let halfDim = wall.dimensions / 2
-
-            minX = min(minX, position.x - halfDim.x)
-            maxX = max(maxX, position.x + halfDim.x)
-            minY = min(minY, position.y - halfDim.y)
-            maxY = max(maxY, position.y + halfDim.y)
-            minZ = min(minZ, position.z - halfDim.z)
-            maxZ = max(maxZ, position.z + halfDim.z)
+            let centerY = wall.transform.columns.3.y
+            let halfHeight = wall.dimensions.y / 2
+            minY = min(minY, centerY - halfHeight)
+            maxY = max(maxY, centerY + halfHeight)
         }
-
-        return (
-            width: maxX - minX,
-            height: maxY - minY,
-            depth: maxZ - minZ
-        )
+        return (Float(bounds.width), maxY - minY, Float(bounds.height))
     }
 
     /// Get center point of room

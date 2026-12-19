@@ -14,148 +14,55 @@ import ModelIO
 @MainActor
 final class RoomStorageManager {
 
-    static let shared = RoomStorageManager()
+    static let shared = RoomStorageManager(
+        localDirectory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SavedRooms", isDirectory: true),
+        cloudDirectory: {
+            guard AppSettings.shared.iCloudSyncEnabled, AppSettings.shared.isICloudAvailable else { return nil }
+            // Use the first container from this build's entitlements.
+            return FileManager.default.url(forUbiquityContainerIdentifier: nil)?
+                .appendingPathComponent("Documents", isDirectory: true)
+        }
+    )
 
     private let fileManager = FileManager.default
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    private let localDirectory: URL
+    private let cloudDirectory: () -> URL?
+    private var savedRoomsDirectory: URL { cloudDirectory() ?? localDirectory }
 
-    /// Directory for saved rooms - uses iCloud if enabled, otherwise local storage
-    private var savedRoomsDirectory: URL {
-        let baseDir: URL
-
-        // Use iCloud if enabled and available
-        if AppSettings.shared.iCloudSyncEnabled {
-            #if DEBUG
-            print("📱 iCloud sync enabled in settings")
-            print("🔑 ubiquityIdentityToken: \(fileManager.ubiquityIdentityToken != nil ? "present" : "nil")")
-            #endif
-
-            // Use iCloud container - explicitly request the app's container
-            if let iCloudURL = fileManager.url(forUbiquityContainerIdentifier: "iCloud.trahe.eu.RoomPlanSimple") {
-                baseDir = iCloudURL.appendingPathComponent("Documents")
-                #if DEBUG
-                print("✅ Using iCloud directory: \(baseDir.path)")
-                print("📦 iCloud container ID: iCloud.trahe.eu.RoomPlanSimple")
-                print("🔗 Full iCloud URL: \(iCloudURL.path)")
-                #endif
-            } else {
-                #if DEBUG
-                print("⚠️  iCloud not available - falling back to local storage")
-                #endif
-                baseDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            }
-        } else {
-            // Use Application Support (persists across app updates, not backed up by default)
-            baseDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            #if DEBUG
-            print("💾 Using local directory: \(baseDir.path)")
-            #endif
-        }
-
-        // Don't use subdirectories in iCloud - save directly to base directory
-        // Subdirectories can cause sync issues with iCloud
-        let roomsDir: URL
-        if AppSettings.shared.iCloudSyncEnabled && AppSettings.shared.isICloudAvailable {
-            // For iCloud, use base directory directly
-            roomsDir = baseDir
-            #if DEBUG
-            print("📂 Rooms directory (iCloud): \(roomsDir.path)")
-            print("💡 Files saved directly in iCloud container for reliable sync")
-            #endif
-        } else {
-            // For local storage, use subdirectory
-            roomsDir = baseDir.appendingPathComponent("SavedRooms", isDirectory: true)
-            if !fileManager.fileExists(atPath: roomsDir.path) {
-                do {
-                    try fileManager.createDirectory(at: roomsDir, withIntermediateDirectories: true)
-                    #if DEBUG
-                    print("📁 Created SavedRooms directory at: \(roomsDir.path)")
-                    #endif
-                } catch {
-                    #if DEBUG
-                    print("❌ Failed to create directory: \(error)")
-                    #endif
-                }
-            }
-            #if DEBUG
-            print("📂 Rooms directory (local): \(roomsDir.path)")
-            #endif
-        }
-
-        #if DEBUG
-        print("📊 iCloud enabled: \(AppSettings.shared.iCloudSyncEnabled)")
-        print("☁️  iCloud available: \(AppSettings.shared.isICloudAvailable)")
-        #endif
-
-        return roomsDir
+    init(localDirectory: URL, cloudDirectory: @escaping () -> URL? = { nil }) {
+        self.localDirectory = localDirectory
+        self.cloudDirectory = cloudDirectory
     }
 
-    private init() {}
+    /// Pin each operation to one location. All asset names are derived from the
+    /// UUID, never from a user-entered room name or a path in a JSON file.
+    private struct Files {
+        let directory: URL
+        let id: UUID
+
+        var metadata: URL { directory.appendingPathComponent("\(id).json") }
+        var model: URL { directory.appendingPathComponent("\(id).usdz") }
+        var preview: URL { directory.appendingPathComponent("\(id)_floorplan.png") }
+        var floorPlan: URL { directory.appendingPathComponent("\(id)_floorplan.json") }
+        var wifi: URL { directory.appendingPathComponent("\(id)_wifi.json") }
+        var photos: URL { directory.appendingPathComponent(id.uuidString, isDirectory: true) }
+        var assets: [URL] { [photos, wifi, floorPlan, preview, model] }
+    }
 
     // MARK: - Public API
 
-    /// Save a captured room with metadata and floor plan image
-    func saveRoom(_ room: CapturedRoom, name: String? = nil, photoManager: PhotoCaptureManager? = nil, wifiManager: WiFiSignalManager? = nil) throws -> SavedRoom {
+    func saveRoom(_ room: CapturedRoom, name: String? = nil, photoManager: PhotoCaptureManager? = nil,
+                  wifiManager: WiFiSignalManager? = nil) throws -> SavedRoom {
         let id = UUID()
         let timestamp = Date()
-        let roomName = name ?? "Room \(formatDate(timestamp))"
-
-        // Export room to USDZ in saved rooms directory
-        let usdzURL = savedRoomsDirectory.appendingPathComponent("\(id.uuidString).usdz")
-        try room.export(to: usdzURL, exportOptions: .parametric)
-
-        // Generate and save floor plan image
-        let floorPlanFileName = "\(id.uuidString)_floorplan.png"
-        let floorPlanURL = savedRoomsDirectory.appendingPathComponent(floorPlanFileName)
-        saveFloorPlanImage(for: room, to: floorPlanURL)
-
-        // Save floor plan data for SVG/DXF export
-        let floorPlanData = FloorPlanData.from(room)
-        let floorPlanDataFileName = "\(id.uuidString)_floorplan.json"
-        let floorPlanDataURL = savedRoomsDirectory.appendingPathComponent(floorPlanDataFileName)
-        if let data = try? encoder.encode(floorPlanData) {
-            try? data.write(to: floorPlanDataURL)
-        }
-
-        // Detect room type
-        let roomTypeResult = RoomTypeDetector.detectRoomType(from: room)
-
-        // Save photos if photo manager provided
-        if let photoManager = photoManager, photoManager.photoCount > 0 {
-            do {
-                let roomDirectory = savedRoomsDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
-                _ = try photoManager.copyPhotos(to: roomDirectory)
-                #if DEBUG
-                print("📸 Saved \(photoManager.photoCount) photos to \(roomDirectory.path)")
-                #endif
-            } catch {
-                #if DEBUG
-                print("⚠️  Failed to save photos: \(error)")
-                #endif
-            }
-        }
-
-        // Save WiFi samples if WiFi manager provided
-        var wifiURL: URL? = nil
-        if let wifiManager = wifiManager, wifiManager.sampleCount > 0 {
-            let wifiSamples = wifiManager.collectedSamples
-            let wifiFileName = "\(id.uuidString)_wifi.json"
-            let url = savedRoomsDirectory.appendingPathComponent(wifiFileName)
-            if let data = try? encoder.encode(wifiSamples) {
-                try? data.write(to: url)
-                wifiURL = url
-                #if DEBUG
-                print("📡 Saved \(wifiSamples.count) WiFi samples to \(url.path)")
-                #endif
-            }
-        }
-
-        // Create metadata
+        let roomType = RoomTypeDetector.detectRoomType(from: room)
         let stats = ScanStatistics.from(room)
         let metadata = SavedRoom(
             id: id,
-            name: roomName,
+            name: name ?? "\(roomType.roomType.localizedKey.localized) \(formatDate(timestamp))",
             date: timestamp,
             wallCount: stats.wallCount,
             doorCount: stats.doorCount,
@@ -165,105 +72,97 @@ final class RoomStorageManager {
             roomWidth: stats.roomWidth,
             roomHeight: stats.roomHeight,
             roomDepth: stats.roomDepth,
-            usdzFileName: "\(id.uuidString).usdz",
-            floorPlanFileName: floorPlanFileName,
-            roomType: roomTypeResult.roomType,
-            roomTypeConfidence: roomTypeResult.confidence
+            usdzFileName: "\(id).usdz",
+            floorPlanFileName: "\(id)_floorplan.png",
+            roomType: roomType.roomType,
+            roomTypeConfidence: roomType.confidence
         )
 
-        // Save metadata
-        let metadataURL = savedRoomsDirectory.appendingPathComponent("\(id.uuidString).json")
-        let data = try encoder.encode(metadata)
-        try data.write(to: metadataURL)
-
-        // Trigger iCloud sync if using iCloud
-        if AppSettings.shared.iCloudSyncEnabled {
-            triggerICloudSync(for: [usdzURL, floorPlanURL, floorPlanDataURL, wifiURL, metadataURL].compactMap { $0 })
+        try persistRoom(metadata, floorPlan: FloorPlanData.from(room), photoManager: photoManager,
+                        wifiSamples: wifiManager?.collectedSamples ?? []) { url in
+            try room.export(to: url, exportOptions: .parametric)
         }
-
         return metadata
     }
 
-    private func saveFloorPlanImage(for room: CapturedRoom, to url: URL) {
-        // Create a floor plan view and render to image
-        let floorPlanView = FloorPlanView(frame: CGRect(x: 0, y: 0, width: 800, height: 800))
-        floorPlanView.configure(with: room)
-        floorPlanView.layoutIfNeeded()
-
-        let renderer = UIGraphicsImageRenderer(bounds: floorPlanView.bounds)
-        let image = renderer.image { context in
-            floorPlanView.layer.render(in: context.cgContext)
+    /// Write a new scan only. Never roll back over another room's existing assets.
+    func persistRoom(_ room: SavedRoom, floorPlan: FloorPlanData, photoManager: PhotoCaptureManager? = nil,
+                     wifiSamples: [WiFiSample] = [], writeModel: (URL) throws -> Void) throws {
+        let files = Files(directory: savedRoomsDirectory, id: room.id)
+        guard room.usdzFileName == files.model.lastPathComponent,
+              room.floorPlanFileName == files.preview.lastPathComponent else {
+            throw CocoaError(.fileWriteInvalidFileName)
         }
-
-        if let pngData = image.pngData() {
-            try? pngData.write(to: url)
+        try fileManager.createDirectory(at: files.directory, withIntermediateDirectories: true)
+        guard !(files.assets + [files.metadata]).contains(where: { fileManager.fileExists(atPath: $0.path) }) else {
+            throw CocoaError(.fileWriteFileExists)
         }
-    }
-
-    /// Get all saved rooms
-    func getSavedRooms() -> [SavedRoom] {
-        let directory = savedRoomsDirectory
-
-        #if DEBUG
-        print("📁 Loading saved rooms from: \(directory.path)")
-        #endif
-
-        guard let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
-            #if DEBUG
-            print("⚠️  Could not read directory contents")
-            #endif
-            return []
-        }
-
-        #if DEBUG
-        print("📄 Found \(files.count) files in directory")
-        let jsonFiles = files.filter { $0.pathExtension == "json" }
-        print("📋 Found \(jsonFiles.count) JSON files")
-        #endif
-
-        return files
-            .filter { $0.pathExtension == "json" }
-            .compactMap { url -> SavedRoom? in
-                guard let data = try? Data(contentsOf: url),
-                      let room = try? decoder.decode(SavedRoom.self, from: data) else {
-                    #if DEBUG
-                    print("⚠️  Failed to decode room from: \(url.lastPathComponent)")
-                    #endif
-                    return nil
-                }
-                return room
+        do {
+            try writeModel(files.model)
+            guard fileManager.fileExists(atPath: files.model.path) else { throw CocoaError(.fileWriteUnknown) }
+            try encoder.encode(floorPlan).write(to: files.floorPlan, options: .atomic)
+            try saveFloorPlanImage(for: floorPlan, to: files.preview)
+            if let photoManager, photoManager.photoCount > 0 {
+                _ = try photoManager.copyPhotos(to: files.photos)
             }
-            .sorted { $0.date > $1.date }
-    }
-
-    /// Note: CapturedRoom cannot be reloaded from USDZ files.
-    /// This is a limitation of the RoomPlan API - CapturedRoom is only available during live scanning.
-    /// To view saved rooms, use the USDZ file directly with SceneKit.
-
-    /// Get the URL for a specific room file
-    func getRoomFileURL(for room: SavedRoom, filename: String) -> URL {
-        return savedRoomsDirectory.appendingPathComponent(filename)
-    }
-
-    /// Load WiFi samples for a saved room
-    func loadWiFiSamples(for room: SavedRoom) -> [WiFiSample] {
-        let wifiURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString)_wifi.json")
-        guard let data = try? Data(contentsOf: wifiURL),
-              let samples = try? decoder.decode([WiFiSample].self, from: data) else {
-            return []
+            if !wifiSamples.isEmpty {
+                try encoder.encode(wifiSamples).write(to: files.wifi, options: .atomic)
+            }
+            // The metadata file makes the room visible in the library. Publish it last.
+            try encoder.encode(room).write(to: files.metadata, options: .atomic)
+        } catch {
+            for asset in files.assets { try? fileManager.removeItem(at: asset) }
+            throw error
         }
-        return samples
     }
 
-    /// Get USDZ file URL for a saved room
+    private func saveFloorPlanImage(for data: FloorPlanData, to url: URL) throws {
+        try FloorPlanView.pngData(for: data).write(to: url, options: .atomic)
+    }
+
+    private func readRoom(_ files: Files) throws -> SavedRoom {
+        let room = try decoder.decode(SavedRoom.self, from: Data(contentsOf: files.metadata))
+        guard room.id == files.id,
+              room.usdzFileName == files.model.lastPathComponent,
+              room.floorPlanFileName == nil || room.floorPlanFileName == files.preview.lastPathComponent else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return room
+    }
+
+    private func rooms(in directory: URL) throws -> [SavedRoom] {
+        guard fileManager.fileExists(atPath: directory.path) else { return [] }
+        let entries = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
+                                                          options: .skipsHiddenFiles)
+        return entries.compactMap { url -> SavedRoom? in
+            // Skip Wi-Fi/geometry sidecars and unrelated documents before doing any I/O.
+            guard url.pathExtension == "json",
+                  let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { return nil }
+            return try? readRoom(Files(directory: directory, id: id))
+        }.sorted { $0.date > $1.date }
+    }
+
+    func getSavedRooms() -> [SavedRoom] {
+        (try? rooms(in: savedRoomsDirectory)) ?? []
+    }
+
+    func getRoomFileURL(for room: SavedRoom, filename: String) -> URL {
+        let files = Files(directory: savedRoomsDirectory, id: room.id)
+        return (files.assets + [files.metadata]).first { $0.lastPathComponent == filename } ?? files.model
+    }
+
+    func loadWiFiSamples(for room: SavedRoom) -> [WiFiSample] {
+        let files = Files(directory: savedRoomsDirectory, id: room.id)
+        return (try? decoder.decode([WiFiSample].self, from: Data(contentsOf: files.wifi))) ?? []
+    }
+
     func getUsdzURL(for room: SavedRoom) -> URL {
-        savedRoomsDirectory.appendingPathComponent(room.usdzFileName)
+        Files(directory: savedRoomsDirectory, id: room.id).model
     }
 
-    /// Get floor plan image URL for a saved room
     func getFloorPlanURL(for room: SavedRoom) -> URL? {
-        guard let fileName = room.floorPlanFileName else { return nil }
-        let url = savedRoomsDirectory.appendingPathComponent(fileName)
+        guard room.hasFloorPlan else { return nil }
+        let url = Files(directory: savedRoomsDirectory, id: room.id).preview
         return fileManager.fileExists(atPath: url.path) ? url : nil
     }
 
@@ -274,595 +173,243 @@ final class RoomStorageManager {
         return UIImage(data: data)
     }
 
-    /// Load photos for a saved room
+    private func photoURLs(in files: Files) throws -> [URL] {
+        guard fileManager.fileExists(atPath: files.photos.path) else { return [] }
+        // Older scans store photos directly in the UUID folder.
+        let nested = files.photos.appendingPathComponent("photos", isDirectory: true)
+        let source = fileManager.fileExists(atPath: nested.path) ? nested : files.photos
+        return try fileManager.contentsOfDirectory(at: source, includingPropertiesForKeys: nil,
+                                                   options: .skipsHiddenFiles)
+            .filter { ["jpg", "jpeg", "png"].contains($0.pathExtension.lowercased()) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    func photoURLs(for room: SavedRoom) -> [URL] {
+        let files = Files(directory: savedRoomsDirectory, id: room.id)
+        return (try? photoURLs(in: files)) ?? []
+    }
+
     func getPhotos(for room: SavedRoom) -> [UIImage] {
-        let roomDirectory = savedRoomsDirectory.appendingPathComponent(room.id.uuidString, isDirectory: true)
-        let photosDirectory = roomDirectory.appendingPathComponent("photos", isDirectory: true)
-
-        // Check photos subdirectory first (new structure)
-        let directoryToScan: URL
-        if fileManager.fileExists(atPath: photosDirectory.path) {
-            directoryToScan = photosDirectory
-        } else if fileManager.fileExists(atPath: roomDirectory.path) {
-            directoryToScan = roomDirectory
-        } else {
-            return []
-        }
-
-        do {
-            let contents = try fileManager.contentsOfDirectory(at: directoryToScan,
-                                                               includingPropertiesForKeys: nil)
-
-            let imageURLs = contents.filter {
-                $0.pathExtension.lowercased() == "jpg" ||
-                $0.pathExtension.lowercased() == "jpeg" ||
-                $0.pathExtension.lowercased() == "png"
-            }.sorted { $0.path < $1.path }  // Sort alphabetically
-
-            return imageURLs.compactMap { url in
-                guard let data = try? Data(contentsOf: url) else { return nil }
-                return UIImage(data: data)
-            }
-        } catch {
-            #if DEBUG
-            print("⚠️  Failed to load photos: \(error)")
-            #endif
-            return []
-        }
+        photoURLs(for: room).compactMap { UIImage(contentsOfFile: $0.path) }
     }
 
-    /// Export saved room to OBJ format
+    // MARK: - Model and floor plan export
+
     func exportToOBJ(for room: SavedRoom) throws -> URL {
-        let usdzURL = getUsdzURL(for: room)
-        guard fileManager.fileExists(atPath: usdzURL.path) else {
-            throw NSError(domain: "RoomStorageManager", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "USDZ file not found"])
-        }
-
-        let objFileName = "\(room.id.uuidString).obj"
-        let objURL = fileManager.temporaryDirectory.appendingPathComponent(objFileName)
-
-        // Clean up any existing file
-        try? fileManager.removeItem(at: objURL)
-
-        // Load USDZ with ModelIO
-        let asset = MDLAsset(url: usdzURL)
-
-        // Export to OBJ
-        try asset.export(to: objURL)
-
-        return objURL
+        try convertModel(for: room, fileExtension: "obj")
     }
 
-    /// Export saved room to STL format
     func exportToSTL(for room: SavedRoom) throws -> URL {
-        let usdzURL = getUsdzURL(for: room)
-        guard fileManager.fileExists(atPath: usdzURL.path) else {
-            throw NSError(domain: "RoomStorageManager", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "USDZ file not found"])
-        }
-
-        let stlFileName = "\(room.id.uuidString).stl"
-        let stlURL = fileManager.temporaryDirectory.appendingPathComponent(stlFileName)
-
-        // Clean up any existing file
-        try? fileManager.removeItem(at: stlURL)
-
-        // Load USDZ with ModelIO
-        let asset = MDLAsset(url: usdzURL)
-
-        // Export to STL
-        try asset.export(to: stlURL)
-
-        return stlURL
+        try convertModel(for: room, fileExtension: "stl")
     }
 
-    /// Load floor plan data for a saved room
+    private func convertModel(for room: SavedRoom, fileExtension: String) throws -> URL {
+        let source = getUsdzURL(for: room)
+        guard fileManager.fileExists(atPath: source.path) else { throw CocoaError(.fileReadNoSuchFile) }
+        guard MDLAsset.canExportFileExtension(fileExtension) else { throw CocoaError(.fileWriteUnsupportedScheme) }
+        let asset = MDLAsset(url: source)
+        guard asset.count > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        let url = exportURL(for: room, fileExtension: fileExtension)
+        try asset.export(to: url)
+        return url
+    }
+
+    private func exportURL(for room: SavedRoom, fileExtension: String) -> URL {
+        fileManager.temporaryDirectory
+            .appendingPathComponent("\(room.exportFileName)_\(UUID().uuidString.prefix(8))")
+            .appendingPathExtension(fileExtension)
+    }
+
     func loadFloorPlanData(for room: SavedRoom) -> FloorPlanData? {
-        let dataURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString)_floorplan.json")
-        guard let data = try? Data(contentsOf: dataURL),
-              let floorPlanData = try? decoder.decode(FloorPlanData.self, from: data) else {
-            return nil
-        }
-        return floorPlanData
+        let files = Files(directory: savedRoomsDirectory, id: room.id)
+        return try? decoder.decode(FloorPlanData.self, from: Data(contentsOf: files.floorPlan))
     }
 
-    /// Export saved room floor plan to SVG format
     func exportToSVG(for room: SavedRoom) throws -> URL {
-        guard let floorPlanData = loadFloorPlanData(for: room) else {
-            throw NSError(domain: "RoomStorageManager", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "Floor plan data not found"])
-        }
-
-        let svgFileName = "\(room.id.uuidString).svg"
-        let svgURL = fileManager.temporaryDirectory.appendingPathComponent(svgFileName)
-
-        // Clean up any existing file
-        try? fileManager.removeItem(at: svgURL)
-
-        // Load WiFi samples if available
-        let wifiSamples = loadWiFiSamples(for: room)
-
-        // Generate SVG with WiFi data
-        let svgContent = FloorPlanExporter.exportToSVG(data: floorPlanData, wifiSamples: wifiSamples, includeDimensions: true)
-        try svgContent.write(to: svgURL, atomically: true, encoding: .utf8)
-
-        return svgURL
+        try exportFloorPlan(for: room, format: .svg)
     }
 
-    /// Export saved room floor plan to DXF format
     func exportToDXF(for room: SavedRoom) throws -> URL {
-        guard let floorPlanData = loadFloorPlanData(for: room) else {
-            throw NSError(domain: "RoomStorageManager", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "Floor plan data not found"])
-        }
-
-        let dxfFileName = "\(room.id.uuidString).dxf"
-        let dxfURL = fileManager.temporaryDirectory.appendingPathComponent(dxfFileName)
-
-        // Clean up any existing file
-        try? fileManager.removeItem(at: dxfURL)
-
-        // Load WiFi samples if available
-        let wifiSamples = loadWiFiSamples(for: room)
-
-        // Generate DXF with WiFi data
-        let dxfContent = FloorPlanExporter.exportToDXF(data: floorPlanData, wifiSamples: wifiSamples, includeDimensions: true)
-        try dxfContent.write(to: dxfURL, atomically: true, encoding: .utf8)
-
-        return dxfURL
+        try exportFloorPlan(for: room, format: .dxf)
     }
 
-    /// Export saved room floor plan to IFC format (BIM)
+    private func exportFloorPlan(for room: SavedRoom, format: FloorPlanExporter.ExportFormat) throws -> URL {
+        guard let data = loadFloorPlanData(for: room) else { throw RoomCaptureError.noScanData }
+        return try FloorPlanExporter.export(data: data, format: format, includeDimensions: true,
+                                            wifiSamples: loadWiFiSamples(for: room))
+    }
+
     func exportToIFC(for room: SavedRoom) throws -> URL {
-        let floorPlanData = loadFloorPlanData(for: room) ?? generateFloorPlanFromMetadata(room)
-
-        let ifcFileName = "\(room.id.uuidString).ifc"
-        let ifcURL = fileManager.temporaryDirectory.appendingPathComponent(ifcFileName)
-
-        // Clean up any existing file
-        try? fileManager.removeItem(at: ifcURL)
-
-        // Generate IFC via Rust bimifc-writer
-        try IfcExportBridge.writeIFC(from: floorPlanData, to: ifcURL, roomName: room.name)
-
-        return ifcURL
+        // Never substitute a fabricated rectangular room for missing scan geometry.
+        guard let data = loadFloorPlanData(for: room) else { throw RoomCaptureError.noScanData }
+        let url = exportURL(for: room, fileExtension: "ifc")
+        try IfcExportBridge.writeIFC(from: data, to: url, roomName: room.name)
+        return url
     }
 
-    /// Generate basic FloorPlanData from SavedRoom metadata (for rooms saved before floor plan JSON was added)
-    private func generateFloorPlanFromMetadata(_ room: SavedRoom) -> FloorPlanData {
-        let w = CGFloat(room.roomWidth > 0 ? room.roomWidth : 4.0)
-        let d = CGFloat(room.roomDepth > 0 ? room.roomDepth : 3.0)
-        let wallThickness: CGFloat = 0.15
+    // MARK: - Editing and deletion
 
-        // Generate 4 walls forming a rectangle
-        let walls: [FloorPlanElement] = [
-            // Bottom wall (along X axis)
-            FloorPlanElement(rect: CGRect(x: 0, y: 0, width: w, height: wallThickness), rotation: 0, type: .wall, label: nil),
-            // Top wall
-            FloorPlanElement(rect: CGRect(x: 0, y: d - wallThickness, width: w, height: wallThickness), rotation: 0, type: .wall, label: nil),
-            // Left wall (along Z axis)
-            FloorPlanElement(rect: CGRect(x: 0, y: 0, width: wallThickness, height: d), rotation: 0, type: .wall, label: nil),
-            // Right wall
-            FloorPlanElement(rect: CGRect(x: w - wallThickness, y: 0, width: wallThickness, height: d), rotation: 0, type: .wall, label: nil),
-        ]
-
-        let boundingBox = CGRect(x: 0, y: 0, width: w, height: d)
-        let dimensions = (width: room.roomWidth, height: room.roomHeight > 0 ? room.roomHeight : 2.8, depth: room.roomDepth)
-
-        return FloorPlanData(elements: walls, boundingBox: boundingBox, roomDimensions: dimensions)
+    private func checkedVersion(of room: SavedRoom, in files: Files) throws -> SavedRoom {
+        let current = try readRoom(files)
+        guard current.lastModified == room.lastModified else { throw CocoaError(.fileWriteFileExists) }
+        return current
     }
 
-    /// Delete a saved room
+    func updateRoom(_ room: SavedRoom) throws {
+        let files = Files(directory: savedRoomsDirectory, id: room.id)
+        var current = try checkedVersion(of: room, in: files)
+        let name = room.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { current.name = name }
+        current.notes = room.notes
+        current.lastModified = Date()
+        try encoder.encode(current).write(to: files.metadata, options: .atomic)
+    }
+
     func deleteRoom(_ room: SavedRoom) throws {
-        let usdzURL = savedRoomsDirectory.appendingPathComponent(room.usdzFileName)
-        let metadataURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString).json")
+        try deleteRoom(room, in: savedRoomsDirectory)
+    }
 
-        try? fileManager.removeItem(at: usdzURL)
-        try? fileManager.removeItem(at: metadataURL)
-
-        // Also delete floor plan image
-        if let floorPlanFileName = room.floorPlanFileName {
-            let floorPlanURL = savedRoomsDirectory.appendingPathComponent(floorPlanFileName)
-            try? fileManager.removeItem(at: floorPlanURL)
+    private func deleteRoom(_ room: SavedRoom, in directory: URL) throws {
+        let files = Files(directory: directory, id: room.id)
+        _ = try checkedVersion(of: room, in: files)
+        // Keep metadata on failure so deletion can be retried. Missing sidecars
+        // are normal for older rooms and for scans without photos or Wi-Fi.
+        for url in files.assets + [files.metadata] {
+            do {
+                try fileManager.removeItem(at: url)
+            } catch CocoaError.fileNoSuchFile {
+                continue
+            }
         }
     }
 
-    /// Delete all saved rooms
     func deleteAllRooms() throws {
-        let rooms = getSavedRooms()
-        for room in rooms {
-            try deleteRoom(room)
+        let directory = savedRoomsDirectory
+        for room in try rooms(in: directory) {
+            try deleteRoom(room, in: directory)
         }
     }
 
-    // MARK: - Debug Helpers
+    // MARK: - Complete room export
 
-    #if DEBUG
-    /// Print detailed information about storage locations and contents
-    func debugStorageInfo() {
-        print("\n" + String(repeating: "=", count: 60))
-        print("📊 STORAGE DEBUG INFO")
-        print(String(repeating: "=", count: 60))
-
-        // iCloud availability
-        print("\n☁️  iCloud Status:")
-        print("   - iCloud available: \(AppSettings.shared.isICloudAvailable)")
-        print("   - iCloud enabled in app: \(AppSettings.shared.iCloudSyncEnabled)")
-        if let token = fileManager.ubiquityIdentityToken {
-            print("   - iCloud identity token: \(token)")
-        } else {
-            print("   - ⚠️  No iCloud identity token (not signed in)")
-        }
-
-        // Current directory
-        print("\n📂 Current SavedRooms Directory:")
-        print("   \(savedRoomsDirectory.path)")
-
-        // Directory contents
-        if let files = try? fileManager.contentsOfDirectory(at: savedRoomsDirectory, includingPropertiesForKeys: nil) {
-            print("\n📄 Files in directory: \(files.count)")
-            for file in files {
-                let fileSize = (try? fileManager.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
-                let sizeStr = ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
-                print("   - \(file.lastPathComponent) (\(sizeStr))")
-            }
-        } else {
-            print("\n⚠️  Could not read directory")
-        }
-
-        // Alternative directories
-        print("\n📁 Other Storage Locations:")
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let appSupportRooms = appSupport.appendingPathComponent("SavedRooms")
-        print("   Local (App Support): \(appSupportRooms.path)")
-        if fileManager.fileExists(atPath: appSupportRooms.path) {
-            if let localFiles = try? fileManager.contentsOfDirectory(at: appSupportRooms, includingPropertiesForKeys: nil) {
-                print("   → Contains \(localFiles.count) files")
-            }
-        } else {
-            print("   → Does not exist")
-        }
-
-        if let iCloudURL = fileManager.url(forUbiquityContainerIdentifier: nil) {
-            let iCloudRooms = iCloudURL.appendingPathComponent("Documents/SavedRooms")
-            print("   iCloud: \(iCloudRooms.path)")
-            if fileManager.fileExists(atPath: iCloudRooms.path) {
-                if let iCloudFiles = try? fileManager.contentsOfDirectory(at: iCloudRooms, includingPropertiesForKeys: nil) {
-                    print("   → Contains \(iCloudFiles.count) files")
-                }
-            } else {
-                print("   → Does not exist yet")
-            }
-        } else {
-            print("   iCloud: Not available")
-        }
-
-        print(String(repeating: "=", count: 60) + "\n")
-    }
-    #endif
-
-    /// Export complete room data as folder with all files
+    /// The existing share sheet API expects a folder, despite the historical method name.
     func exportRoomAsZIP(for room: SavedRoom) throws -> URL {
-        let exportFolderName = "\(room.name.replacingOccurrences(of: " ", with: "_"))_Complete"
-        let exportDir = fileManager.temporaryDirectory.appendingPathComponent(exportFolderName, isDirectory: true)
-
-        // Remove existing export folder if present
-        try? fileManager.removeItem(at: exportDir)
-
-        // Create export directory
-        try fileManager.createDirectory(at: exportDir, withIntermediateDirectories: true)
-
-        // Copy USDZ file
-        let usdzURL = getUsdzURL(for: room)
-        if fileManager.fileExists(atPath: usdzURL.path) {
-            let destUSDZ = exportDir.appendingPathComponent("\(room.name).usdz")
-            try fileManager.copyItem(at: usdzURL, to: destUSDZ)
-        }
-
-        // Export floor plan as SVG (if floor plan data exists)
+        let folder = fileManager.temporaryDirectory
+            .appendingPathComponent("\(room.exportFileName)_Complete_\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: false)
         do {
-            let svgURL = try exportToSVG(for: room)
-            let destSVG = exportDir.appendingPathComponent("\(room.name)_floorplan.svg")
-            try fileManager.copyItem(at: svgURL, to: destSVG)
+            try exportRoom(room, from: savedRoomsDirectory, to: folder)
+            return folder
         } catch {
-            #if DEBUG
-            print("⚠️  Could not export SVG: \(error)")
-            #endif
+            try? fileManager.removeItem(at: folder)
+            throw error
         }
-
-        // Also copy original PNG floor plan image
-        if let floorPlanURL = getFloorPlanURL(for: room),
-           fileManager.fileExists(atPath: floorPlanURL.path) {
-            let destFloorPlan = exportDir.appendingPathComponent("\(room.name)_floorplan.png")
-            try fileManager.copyItem(at: floorPlanURL, to: destFloorPlan)
-        }
-
-        // Copy floor plan data JSON
-        let floorPlanDataURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString)_floorplan.json")
-        if fileManager.fileExists(atPath: floorPlanDataURL.path) {
-            let destFloorPlanData = exportDir.appendingPathComponent("\(room.name)_floorplan.json")
-            try fileManager.copyItem(at: floorPlanDataURL, to: destFloorPlanData)
-        }
-
-        // Copy metadata JSON
-        let metadataURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString).json")
-        if fileManager.fileExists(atPath: metadataURL.path) {
-            let destMetadata = exportDir.appendingPathComponent("\(room.name)_metadata.json")
-            try fileManager.copyItem(at: metadataURL, to: destMetadata)
-        }
-
-        // Copy WiFi data
-        let wifiURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString)_wifi.json")
-        if fileManager.fileExists(atPath: wifiURL.path) {
-            let destWiFi = exportDir.appendingPathComponent("\(room.name)_wifi.json")
-            try fileManager.copyItem(at: wifiURL, to: destWiFi)
-        }
-
-        // Copy photos
-        let photos = getPhotos(for: room)
-        if !photos.isEmpty {
-            let photosDir = exportDir.appendingPathComponent("photos", isDirectory: true)
-            try fileManager.createDirectory(at: photosDir, withIntermediateDirectories: true)
-
-            let roomDirectory = savedRoomsDirectory.appendingPathComponent(room.id.uuidString, isDirectory: true)
-            let photosDirectory = roomDirectory.appendingPathComponent("photos", isDirectory: true)
-
-            // Check photos subdirectory first (new structure), fallback to room directory
-            let sourceDirectory: URL
-            if fileManager.fileExists(atPath: photosDirectory.path) {
-                sourceDirectory = photosDirectory
-            } else {
-                sourceDirectory = roomDirectory
-            }
-
-            if let photoFiles = try? fileManager.contentsOfDirectory(at: sourceDirectory, includingPropertiesForKeys: nil) {
-                for (index, photoFile) in photoFiles.filter({ $0.pathExtension.lowercased() == "jpg" || $0.pathExtension.lowercased() == "png" }).enumerated() {
-                    let destPhoto = photosDir.appendingPathComponent("photo_\(String(format: "%03d", index + 1)).\(photoFile.pathExtension)")
-                    try? fileManager.copyItem(at: photoFile, to: destPhoto)
-                }
-            }
-        }
-
-        // iOS doesn't have Process for zip command, so we'll share the folder directly
-        // The folder will be exported with all contents
-        #if DEBUG
-        print("📦 Created export folder at: \(exportDir.path)")
-        print("   Contents: USDZ, floor plan, metadata, WiFi data, photos")
-        #endif
-
-        // Return the temp directory - UIActivityViewController can share folders on iOS 13+
-        return exportDir
     }
 
-    // MARK: - Private
+    func exportMultipleRooms(_ rooms: [SavedRoom], to destination: URL? = nil) throws -> URL {
+        guard !rooms.isEmpty else { throw RoomCaptureError.noScanData }
+        let directory = savedRoomsDirectory
+        let base = destination ?? fileManager.temporaryDirectory
+        let name = "RoomPlanExport_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(8))"
+        let folder = base.appendingPathComponent(name, isDirectory: true)
+        try fileManager.createDirectory(at: base, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            for room in rooms {
+                let title = room.exportFileName.replacingOccurrences(of: " ", with: "_")
+                var target = folder.appendingPathComponent(title, isDirectory: true)
+                var suffix = 2
+                while fileManager.fileExists(atPath: target.path) {
+                    target = folder.appendingPathComponent("\(title)_\(suffix)", isDirectory: true)
+                    suffix += 1
+                }
+                try fileManager.createDirectory(at: target, withIntermediateDirectories: false)
+                try exportRoom(room, from: directory, to: target)
+            }
+            return folder
+        } catch {
+            try? fileManager.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    private func exportRoom(_ room: SavedRoom, from directory: URL, to folder: URL) throws {
+        let files = Files(directory: directory, id: room.id)
+        let name = room.exportFileName
+        try fileManager.copyItem(at: files.model, to: folder.appendingPathComponent("\(name).usdz"))
+        try fileManager.copyItem(at: files.metadata, to: folder.appendingPathComponent("\(name)_metadata.json"))
+        if fileManager.fileExists(atPath: files.preview.path) {
+            try fileManager.copyItem(at: files.preview, to: folder.appendingPathComponent("\(name)_floorplan.png"))
+        }
+        var samples: [WiFiSample] = []
+        if fileManager.fileExists(atPath: files.wifi.path) {
+            try fileManager.copyItem(at: files.wifi, to: folder.appendingPathComponent("\(name)_wifi.json"))
+            samples = try decoder.decode([WiFiSample].self, from: Data(contentsOf: files.wifi))
+        }
+        if fileManager.fileExists(atPath: files.floorPlan.path) {
+            try fileManager.copyItem(at: files.floorPlan, to: folder.appendingPathComponent("\(name)_floorplan.json"))
+            let data = try decoder.decode(FloorPlanData.self, from: Data(contentsOf: files.floorPlan))
+            if FloorPlanExporter.isExportable(data) {
+                let svg = FloorPlanExporter.exportToSVG(data: data, wifiSamples: samples)
+                try svg.write(to: folder.appendingPathComponent("\(name)_floorplan.svg"), atomically: true, encoding: .utf8)
+            }
+        }
+
+        // Copy original bytes directly instead of decoding every photo into memory.
+        let photos = try photoURLs(in: files)
+        if !photos.isEmpty {
+            let output = folder.appendingPathComponent("photos", isDirectory: true)
+            try fileManager.createDirectory(at: output, withIntermediateDirectories: false)
+            for (index, photo) in photos.enumerated() {
+                let filename = String(format: "photo_%03d", index + 1) + "." + photo.pathExtension
+                try fileManager.copyItem(at: photo, to: output.appendingPathComponent(filename))
+            }
+        }
+    }
+
+    // MARK: - iCloud migration
+
+    func migrateToICloud() throws -> Int {
+        guard let destination = cloudDirectory() else { return 0 }
+        try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
+        let legacy = destination.appendingPathComponent("SavedRooms", isDirectory: true)
+        let oldRooms = try migrateRooms(from: legacy, to: destination)
+        return oldRooms + (try migrateRooms(from: localDirectory, to: destination))
+    }
+
+    /// Preserve originals. A receipt prevents repeated library openings from
+    /// restoring scans that the user subsequently deleted from the cloud.
+    private func migrateRooms(from source: URL, to destination: URL) throws -> Int {
+        let rooms = try rooms(in: source)
+        guard !rooms.isEmpty else { return 0 }
+        let receipt = source.appendingPathComponent(".roomplan-migrated.json")
+        var migrated = Set<UUID>()
+        if fileManager.fileExists(atPath: receipt.path) {
+            migrated = try decoder.decode(Set<UUID>.self, from: Data(contentsOf: receipt))
+        }
+        var count = 0
+        for room in rooms where !migrated.contains(room.id) {
+            let files = Files(directory: source, id: room.id)
+            guard fileManager.fileExists(atPath: files.model.path) else { continue }
+            for url in files.assets + [files.metadata] where fileManager.fileExists(atPath: url.path) {
+                let target = destination.appendingPathComponent(url.lastPathComponent)
+                if !fileManager.fileExists(atPath: target.path) {
+                    try fileManager.copyItem(at: url, to: target)
+                }
+            }
+            migrated.insert(room.id)
+            count += 1
+        }
+        if count > 0 {
+            try encoder.encode(migrated).write(to: receipt, options: .atomic)
+        }
+        return count
+    }
 
     private func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
         return formatter.string(from: date)
-    }
-
-    /// Update room metadata (name, notes)
-    func updateRoom(_ room: SavedRoom) throws {
-        var updatedRoom = room
-        updatedRoom.lastModified = Date()
-
-        // Save updated metadata
-        let metadataURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString).json")
-        let data = try encoder.encode(updatedRoom)
-        try data.write(to: metadataURL)
-
-        #if DEBUG
-        print("📝 Updated room: \(updatedRoom.name)")
-        print("🕒 Last modified: \(updatedRoom.lastModified)")
-        #endif
-
-        // Trigger iCloud sync if enabled
-        if AppSettings.shared.iCloudSyncEnabled {
-            triggerICloudSync(for: [metadataURL])
-        }
-    }
-
-    /// Migrate existing rooms to iCloud Drive
-    func migrateToICloud() throws -> Int {
-        guard AppSettings.shared.iCloudSyncEnabled else {
-            return 0
-        }
-
-        var migratedCount = 0
-        let iCloudDir = savedRoomsDirectory
-
-        #if DEBUG
-        print("🔄 Starting migration to iCloud Drive")
-        #endif
-
-        // Source 1: Local Application Support directory
-        let localBaseDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let localRoomsDir = localBaseDir.appendingPathComponent("SavedRooms", isDirectory: true)
-
-        // Source 2: Old iCloud container with SavedRooms subdirectory
-        let oldContainerID = "iCloud.trahe.eu.RoomPlanSimple"
-        if let oldICloudBaseDir = fileManager.url(forUbiquityContainerIdentifier: oldContainerID)?.appendingPathComponent("Documents") {
-            let oldICloudSubdir = oldICloudBaseDir.appendingPathComponent("SavedRooms")
-
-            // Migrate from old iCloud SavedRooms subdirectory to Documents root
-            if fileManager.fileExists(atPath: oldICloudSubdir.path) {
-                #if DEBUG
-                print("📂 Migrating from iCloud subdirectory: \(oldICloudSubdir.path)")
-                print("📁 Destination: \(iCloudDir.path)")
-                #endif
-                migratedCount += try migrateFiles(from: oldICloudSubdir, to: iCloudDir)
-            }
-        }
-
-        // Migrate from local storage
-        if fileManager.fileExists(atPath: localRoomsDir.path) {
-            #if DEBUG
-            print("📂 Migrating from local: \(localRoomsDir.path)")
-            #endif
-            migratedCount += try migrateFiles(from: localRoomsDir, to: iCloudDir)
-        }
-
-        #if DEBUG
-        print("🎉 Migration complete: \(migratedCount) files migrated to iCloud Drive")
-        print("📁 New location: \(iCloudDir.path)")
-        #endif
-
-        // Trigger iCloud sync for all migrated files
-        if migratedCount > 0 {
-            let migratedFiles = try fileManager.contentsOfDirectory(at: iCloudDir, includingPropertiesForKeys: nil)
-            triggerICloudSync(for: migratedFiles)
-        }
-
-        return migratedCount
-    }
-
-    /// Helper to migrate files from one directory to another
-    private func migrateFiles(from sourceDir: URL, to destDir: URL) throws -> Int {
-        var count = 0
-        let contents = try fileManager.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil)
-
-        for sourceURL in contents {
-            let filename = sourceURL.lastPathComponent
-            let destinationURL = destDir.appendingPathComponent(filename)
-
-            // Skip if already exists in destination
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                #if DEBUG
-                print("⏭️  Skipping \(filename) - already exists")
-                #endif
-                continue
-            }
-
-            // Copy file to destination
-            do {
-                try fileManager.copyItem(at: sourceURL, to: destinationURL)
-                count += 1
-                #if DEBUG
-                print("✅ Migrated: \(filename)")
-                #endif
-            } catch {
-                #if DEBUG
-                print("⚠️  Failed to migrate \(filename): \(error)")
-                #endif
-            }
-        }
-
-        return count
-    }
-
-    /// Export multiple rooms as a single ZIP/folder
-    func exportMultipleRooms(_ rooms: [SavedRoom]) throws -> URL {
-        let exportFolderName = "RoomPlanExport_\(Int(Date().timeIntervalSince1970))"
-        let exportDir = fileManager.temporaryDirectory.appendingPathComponent(exportFolderName, isDirectory: true)
-
-        // Remove existing export folder if present
-        try? fileManager.removeItem(at: exportDir)
-
-        // Create export directory
-        try fileManager.createDirectory(at: exportDir, withIntermediateDirectories: true)
-
-        #if DEBUG
-        print("📦 Exporting \(rooms.count) rooms to: \(exportDir.path)")
-        #endif
-
-        // Export each room to its own subfolder
-        for room in rooms {
-            let roomFolder = exportDir.appendingPathComponent(room.name.replacingOccurrences(of: " ", with: "_"), isDirectory: true)
-            try fileManager.createDirectory(at: roomFolder, withIntermediateDirectories: true)
-
-            // Copy USDZ
-            let usdzURL = getUsdzURL(for: room)
-            if fileManager.fileExists(atPath: usdzURL.path) {
-                try? fileManager.copyItem(at: usdzURL, to: roomFolder.appendingPathComponent("\(room.name).usdz"))
-            }
-
-            // Export SVG floor plan
-            do {
-                let svgURL = try exportToSVG(for: room)
-                try? fileManager.copyItem(at: svgURL, to: roomFolder.appendingPathComponent("\(room.name)_floorplan.svg"))
-            } catch {
-                #if DEBUG
-                print("⚠️  Could not export SVG for \(room.name): \(error)")
-                #endif
-            }
-
-            // Copy PNG floor plan
-            if let floorPlanURL = getFloorPlanURL(for: room), fileManager.fileExists(atPath: floorPlanURL.path) {
-                try? fileManager.copyItem(at: floorPlanURL, to: roomFolder.appendingPathComponent("\(room.name)_floorplan.png"))
-            }
-
-            // Copy metadata
-            let metadataURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString).json")
-            if fileManager.fileExists(atPath: metadataURL.path) {
-                try? fileManager.copyItem(at: metadataURL, to: roomFolder.appendingPathComponent("\(room.name)_metadata.json"))
-            }
-
-            // Copy WiFi data
-            let wifiURL = savedRoomsDirectory.appendingPathComponent("\(room.id.uuidString)_wifi.json")
-            if fileManager.fileExists(atPath: wifiURL.path) {
-                try? fileManager.copyItem(at: wifiURL, to: roomFolder.appendingPathComponent("\(room.name)_wifi.json"))
-            }
-
-            // Copy photos
-            let photos = getPhotos(for: room)
-            if !photos.isEmpty {
-                let photosDir = roomFolder.appendingPathComponent("photos", isDirectory: true)
-                try fileManager.createDirectory(at: photosDir, withIntermediateDirectories: true)
-
-                let roomDirectory = savedRoomsDirectory.appendingPathComponent(room.id.uuidString, isDirectory: true)
-                let photosDirectory = roomDirectory.appendingPathComponent("photos", isDirectory: true)
-
-                let sourceDirectory = fileManager.fileExists(atPath: photosDirectory.path) ? photosDirectory : roomDirectory
-
-                if let photoFiles = try? fileManager.contentsOfDirectory(at: sourceDirectory, includingPropertiesForKeys: nil) {
-                    for (index, photoFile) in photoFiles.filter({ $0.pathExtension.lowercased() == "jpg" || $0.pathExtension.lowercased() == "png" }).enumerated() {
-                        let destPhoto = photosDir.appendingPathComponent("photo_\(String(format: "%03d", index + 1)).\(photoFile.pathExtension)")
-                        try? fileManager.copyItem(at: photoFile, to: destPhoto)
-                    }
-                }
-            }
-        }
-
-        #if DEBUG
-        print("✅ Exported \(rooms.count) rooms successfully")
-        #endif
-
-        return exportDir
-    }
-
-    /// Trigger iCloud to upload files by setting metadata attributes
-    private func triggerICloudSync(for urls: [URL]) {
-        #if DEBUG
-        print("☁️  Triggering iCloud sync for \(urls.count) files")
-        #endif
-
-        for url in urls {
-            guard fileManager.fileExists(atPath: url.path) else {
-                #if DEBUG
-                print("⚠️  File doesn't exist for iCloud sync: \(url.lastPathComponent)")
-                #endif
-                continue
-            }
-
-            do {
-                // Set file attributes to trigger iCloud upload
-                var resourceValues = URLResourceValues()
-                resourceValues.isExcludedFromBackup = false
-
-                var mutableURL = url
-                try mutableURL.setResourceValues(resourceValues)
-
-                #if DEBUG
-                print("✅ Set iCloud attributes for: \(url.lastPathComponent)")
-                #endif
-            } catch {
-                #if DEBUG
-                print("⚠️  Failed to set iCloud attributes for \(url.lastPathComponent): \(error)")
-                #endif
-            }
-        }
     }
 }
 
@@ -930,6 +477,19 @@ struct SavedRoom: Codable, Identifiable {
         self.floorPlanFileName = floorPlanFileName
         self.roomType = roomType
         self.roomTypeConfidence = roomTypeConfidence
+    }
+
+    /// A single safe path component, leaving room for suffixes and extensions.
+    var exportFileName: String {
+        let forbidden = CharacterSet(charactersIn: "/\\:").union(.controlCharacters)
+        var result = ""
+        for scalar in name.unicodeScalars {
+            let part = forbidden.contains(scalar) ? "-" : String(scalar)
+            guard result.utf8.count + part.utf8.count <= 120 else { break }
+            result += part
+        }
+        let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        return trimmed.isEmpty ? "Room" : trimmed
     }
 
     var summary: String {

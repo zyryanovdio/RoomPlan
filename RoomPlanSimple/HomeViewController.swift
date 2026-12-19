@@ -1,431 +1,380 @@
-//
-//  HomeViewController.swift
-//  RoomPlanSimple
-//
-//  Modern home screen with quick actions and recent scans
-//
-
-import UIKit
 import RoomPlan
+import QuickLook
+import UniformTypeIdentifiers
+import SwiftUI
 
 @MainActor
-class HomeViewController: UIViewController {
-
-    // MARK: - UI Components
-
-    private let scrollView = UIScrollView()
-    private let contentStack = UIStackView()
-
-    private let headerLabel = UILabel()
-    private let newScanButton = UIButton(type: .system)
-    private let savedRoomsButton = UIButton(type: .system)
-    private let helpButton = UIButton(type: .system)
-
-    private let recentScansLabel = UILabel()
-    private let recentScansStack = UIStackView()
-    private let emptyStateLabel = UILabel()
-
-    private let featuresLabel = UILabel()
-    private let featuresStack = UIStackView()
-
-    private var isStartingScan = false
-    private var activityIndicator: UIActivityIndicatorView?
-
-    // MARK: - Lifecycle
+final class HomeViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
+    private let library = HomeLibrary()
+    private var previewFile: URL?
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setupUI()
-        checkDeviceCapability()
+        let screen = HomeScreen(library: library, supportsScan: RoomCaptureSession.isSupported) { [weak self] route in
+            self?.open(route)
+        }
+        let host = UIHostingController(rootView: screen)
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .iCloudSyncToggled, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        updateRecentScans()
-
-        #if DEBUG
-        // Print storage debug info to help diagnose iCloud issues
-        RoomStorageManager.shared.debugStorageInfo()
-        #endif
+        refresh()
     }
 
-    // MARK: - Setup
-
-    private func setupUI() {
-        view.backgroundColor = .systemBackground
-        title = L10n.Home.title.localized
-
-        setupNavigationBar()
-        setupScrollView()
-        setupHeader()
-        setupActionButtons()
-        setupRecentScans()
-        setupFeatures()
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        refresh()
     }
 
-    private func setupNavigationBar() {
-        // Settings button
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "gear"),
-            style: .plain,
-            target: self,
-            action: #selector(showSettings)
-        )
+    @objc private func refresh() {
+        library.rooms = RoomStorageManager.shared.getSavedRooms()
     }
 
-    private func setupScrollView() {
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(scrollView)
-
-        contentStack.axis = .vertical
-        contentStack.spacing = 32
-        contentStack.alignment = .fill
-        contentStack.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(contentStack)
-
-        NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
-            contentStack.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 24),
-            contentStack.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: 20),
-            contentStack.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -20),
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -24),
-            contentStack.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -40)
-        ])
-    }
-
-    private func setupHeader() {
-        headerLabel.text = L10n.Home.header.localized
-        headerLabel.font = .systemFont(ofSize: 28, weight: .bold)
-        headerLabel.textAlignment = .center
-        contentStack.addArrangedSubview(headerLabel)
-    }
-
-    private func setupActionButtons() {
-        let buttonsStack = UIStackView()
-        buttonsStack.axis = .vertical
-        buttonsStack.spacing = 16
-        buttonsStack.distribution = .fillEqually
-
-        // New Scan Button
-        configureButton(
-            newScanButton,
-            title: L10n.Home.NewScan.title.localized,
-            subtitle: L10n.Home.NewScan.subtitle.localized,
-            icon: "cube.transparent.fill",
-            backgroundColor: .systemBlue
-        )
-        newScanButton.addTarget(self, action: #selector(startScan), for: .touchUpInside)
-
-        // Saved Rooms Button
-        configureButton(
-            savedRoomsButton,
-            title: L10n.Home.SavedRooms.title.localized,
-            subtitle: L10n.Home.SavedRooms.subtitle.localized,
-            icon: "square.stack.3d.up.fill",
-            backgroundColor: .systemGreen
-        )
-        savedRoomsButton.addTarget(self, action: #selector(showSavedRooms), for: .touchUpInside)
-
-        // Help Button
-        configureButton(
-            helpButton,
-            title: L10n.Home.Help.title.localized,
-            subtitle: L10n.Home.Help.subtitle.localized,
-            icon: "questionmark.circle.fill",
-            backgroundColor: .systemOrange
-        )
-        helpButton.addTarget(self, action: #selector(showHelp), for: .touchUpInside)
-
-        buttonsStack.addArrangedSubview(newScanButton)
-        buttonsStack.addArrangedSubview(savedRoomsButton)
-        buttonsStack.addArrangedSubview(helpButton)
-
-        contentStack.addArrangedSubview(buttonsStack)
-    }
-
-    private func configureButton(_ button: UIButton, title: String, subtitle: String, icon: String, backgroundColor: UIColor) {
-        var config = UIButton.Configuration.filled()
-        config.baseBackgroundColor = backgroundColor
-        config.cornerStyle = .large
-        config.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
-
-        var titleAttr = AttributedString(title)
-        titleAttr.font = .systemFont(ofSize: 20, weight: .semibold)
-        config.attributedTitle = titleAttr
-
-        var subtitleAttr = AttributedString(subtitle)
-        subtitleAttr.font = .systemFont(ofSize: 14)
-        config.attributedSubtitle = subtitleAttr
-
-        config.image = UIImage(systemName: icon)
-        config.imagePlacement = .leading
-        config.imagePadding = 12
-        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 28)
-
-        button.configuration = config
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: 80).isActive = true
-    }
-
-    private func setupRecentScans() {
-        recentScansLabel.text = L10n.Home.recentScans.localized
-        recentScansLabel.font = .systemFont(ofSize: 22, weight: .semibold)
-        contentStack.addArrangedSubview(recentScansLabel)
-
-        recentScansStack.axis = .vertical
-        recentScansStack.spacing = 12
-        contentStack.addArrangedSubview(recentScansStack)
-
-        emptyStateLabel.text = L10n.Home.emptyState.localized
-        emptyStateLabel.font = .systemFont(ofSize: 16)
-        emptyStateLabel.textColor = .secondaryLabel
-        emptyStateLabel.textAlignment = .center
-        emptyStateLabel.numberOfLines = 0
-        emptyStateLabel.isHidden = true
-        contentStack.addArrangedSubview(emptyStateLabel)
-    }
-
-    private func setupFeatures() {
-        featuresLabel.text = L10n.Home.features.localized
-        featuresLabel.font = .systemFont(ofSize: 22, weight: .semibold)
-        contentStack.addArrangedSubview(featuresLabel)
-
-        featuresStack.axis = .vertical
-        featuresStack.spacing = 12
-
-        let features = [
-            ("cube.transparent", L10n.Feature.capture3DTitle.localized, L10n.Feature.capture3DDescription.localized),
-            ("wifi", L10n.Feature.wifiHeatmapTitle.localized, L10n.Feature.wifiHeatmapDescription.localized),
-            ("camera.fill", L10n.Feature.photoCaptureTitle.localized, L10n.Feature.photoCaptureDescription.localized),
-            ("square.and.arrow.up", L10n.Feature.exportTitle.localized, L10n.Feature.exportDescription.localized),
-            ("icloud.fill", L10n.Feature.icloudTitle.localized, L10n.Feature.icloudDescription.localized)
-        ]
-
-        for (icon, title, description) in features {
-            let featureView = createFeatureView(icon: icon, title: title, description: description)
-            featuresStack.addArrangedSubview(featureView)
-        }
-
-        contentStack.addArrangedSubview(featuresStack)
-    }
-
-    private func createFeatureView(icon: String, title: String, description: String) -> UIView {
-        let container = UIView()
-        container.backgroundColor = .secondarySystemBackground
-        container.layer.cornerRadius = 12
-        container.translatesAutoresizingMaskIntoConstraints = false
-
-        let iconView = UIImageView(image: UIImage(systemName: icon))
-        iconView.tintColor = .systemBlue
-        iconView.contentMode = .scaleAspectFit
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-
-        let titleLabel = UILabel()
-        titleLabel.text = title
-        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        let descLabel = UILabel()
-        descLabel.text = description
-        descLabel.font = .systemFont(ofSize: 14)
-        descLabel.textColor = .secondaryLabel
-        descLabel.numberOfLines = 0
-        descLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        container.addSubview(iconView)
-        container.addSubview(titleLabel)
-        container.addSubview(descLabel)
-
-        NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(greaterThanOrEqualToConstant: 60),
-
-            iconView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            iconView.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 32),
-            iconView.heightAnchor.constraint(equalToConstant: 32),
-
-            titleLabel.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-
-            descLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            descLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            descLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            descLabel.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12)
-        ])
-
-        return container
-    }
-
-    // MARK: - Recent Scans
-
-    private func updateRecentScans() {
-        // Clear existing
-        recentScansStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-
-        let savedRooms = RoomStorageManager.shared.getSavedRooms()
-        let recentRooms = Array(savedRooms.prefix(3))
-
-        if recentRooms.isEmpty {
-            recentScansLabel.isHidden = true
-            recentScansStack.isHidden = true
-            emptyStateLabel.isHidden = false
-            savedRoomsButton.isEnabled = false
-        } else {
-            recentScansLabel.isHidden = false
-            recentScansStack.isHidden = false
-            emptyStateLabel.isHidden = true
-            savedRoomsButton.isEnabled = true
-
-            for room in recentRooms {
-                let roomCard = createRoomCard(for: room)
-                recentScansStack.addArrangedSubview(roomCard)
+    private func open(_ route: HomeRoute) {
+        guard presentedViewController == nil else { return }
+        let screen: UIViewController
+        switch route {
+        case .scan:
+            guard RoomCaptureSession.isSupported else { return }
+            let storyboard = UIStoryboard(name: "Main", bundle: nil)
+            let capture = storyboard.instantiateViewController(withIdentifier: "RoomCaptureViewNavigationController")
+            capture.modalPresentationStyle = .fullScreen
+            present(capture, animated: true)
+            return
+        case .file:
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.usdz], asCopy: true)
+            picker.delegate = self
+            present(picker, animated: true)
+            return
+        case .library:
+            let rooms = SavedRoomsViewController()
+            rooms.onChange = { [weak self] in self?.refresh() }
+            screen = rooms
+        case .settings:
+            let settings = SettingsViewController(style: .insetGrouped)
+            settings.onChange = { [weak self] in self?.refresh() }
+            screen = settings
+        case .guide, .help:
+            let help = HelpViewController(style: .insetGrouped)
+            if case .guide = route { help.opensScanningGuide = true }
+            screen = help
+        case .recent(let room):
+            screen = RoomViewerViewController(savedRoom: room)
+        case .example:
+            do {
+                let example = try ExampleRoom.prepare()
+                screen = RoomViewerViewController(savedRoom: example.room, storage: example.storage, isExample: true)
+            } catch {
+                let alert = UIAlertController(title: L10n.Common.error.localized, message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
+                present(alert, animated: true)
+                return
             }
         }
-
-        // Update saved button title
-        if savedRooms.count > 0 {
-            var config = savedRoomsButton.configuration
-            let roomWord = savedRooms.count == 1 ? L10n.Home.SavedRooms.room.localized : L10n.Home.SavedRooms.rooms.localized
-            config?.attributedSubtitle = AttributedString(L10n.Home.SavedRooms.count.localized(savedRooms.count, roomWord))
-            savedRoomsButton.configuration = config
-        }
-    }
-
-    private func createRoomCard(for room: SavedRoom) -> UIView {
-        let container = UIView()
-        container.backgroundColor = .tertiarySystemBackground
-        container.layer.cornerRadius = 12
-        container.translatesAutoresizingMaskIntoConstraints = false
-
-        let button = UIButton(type: .system)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(button)
-
-        var config = UIButton.Configuration.plain()
-        config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
-
-        var titleAttr = AttributedString(room.name)
-        titleAttr.font = .systemFont(ofSize: 16, weight: .medium)
-        config.attributedTitle = titleAttr
-
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        var subtitleAttr = AttributedString(formatter.string(from: room.date))
-        subtitleAttr.font = .systemFont(ofSize: 14)
-        subtitleAttr.foregroundColor = .secondaryLabel
-        config.attributedSubtitle = subtitleAttr
-
-        config.image = UIImage(systemName: "cube.fill")
-        config.imagePlacement = .leading
-        config.imagePadding = 8
-
-        button.configuration = config
-        button.tag = room.name.hashValue
-        button.addTarget(self, action: #selector(openRecentRoom), for: .touchUpInside)
-
-        NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(equalToConstant: 60),
-            button.topAnchor.constraint(equalTo: container.topAnchor),
-            button.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            button.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            button.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
-
-        return container
-    }
-
-    // MARK: - Device Check
-
-    private func checkDeviceCapability() {
-        if !RoomCaptureSession.isSupported {
-            newScanButton.isEnabled = false
-            newScanButton.alpha = 0.5
-            var config = newScanButton.configuration
-            config?.attributedSubtitle = AttributedString(L10n.Home.NewScan.noLidar.localized)
-            newScanButton.configuration = config
-
-            #if DEBUG
-            print("⚠️  LiDAR not available - Scanning disabled, but viewing saved rooms is still available")
-            #endif
+        let navigation = UINavigationController(rootViewController: screen)
+        if screen is RoomViewerViewController {
+            navigation.modalPresentationStyle = .fullScreen
         } else {
-            #if DEBUG
-            print("✅ LiDAR available - Full scanning functionality enabled")
-            #endif
+            navigation.sheetPresentationController?.prefersGrabberVisible = true
+            navigation.presentationController?.delegate = self
+        }
+        present(navigation, animated: true)
+    }
+}
+
+extension HomeViewController: UIDocumentPickerDelegate, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        previewFile = url
+        let preview = QLPreviewController()
+        preview.delegate = self
+        preview.dataSource = self
+        present(preview, animated: true)
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+        previewFile == nil ? 0 : 1
+    }
+
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        previewFile as NSURL? ?? NSURL()
+    }
+
+    func previewControllerDidDismiss(_ controller: QLPreviewController) {
+        // The picker was asked for an isolated copy. Never modify the selected original.
+        if let previewFile, previewFile.path.hasPrefix(FileManager.default.temporaryDirectory.path + "/") {
+            try? FileManager.default.removeItem(at: previewFile)
+        }
+        previewFile = nil
+    }
+}
+
+private enum HomeRoute {
+    case file, scan, library, settings, guide, help, example, recent(SavedRoom)
+}
+
+@MainActor
+private final class HomeLibrary: ObservableObject {
+    @Published var rooms: [SavedRoom] = []
+}
+
+private struct HomeScreen: View {
+    @ObservedObject var library: HomeLibrary
+    let supportsScan: Bool
+    let open: (HomeRoute) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var dark: Bool { scheme == .dark }
+    private var accent: Color { dark ? Color(red: 0.41, green: 0.70, blue: 1) : Color(red: 0.06, green: 0.34, blue: 0.85) }
+    private var panel: Color { Color(uiColor: .secondarySystemGroupedBackground) }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let split = proxy.size.width > 720 && proxy.size.width > proxy.size.height && !typeSize.isAccessibilitySize
+            let inline = typeSize.isAccessibilitySize || proxy.size.height < 480
+            ScrollView {
+                VStack(spacing: 24) {
+                    header
+                    if split {
+                        HStack(alignment: .top, spacing: 28) {
+                            example
+                            VStack(spacing: 24) {
+                                rooms
+                                scanAction
+                            }
+                        }
+                    } else {
+                        if library.rooms.isEmpty {
+                            example
+                            rooms
+                        } else {
+                            rooms
+                            example
+                        }
+                        if inline { scanAction }
+                    }
+                }
+                .frame(maxWidth: split ? 1040 : 660)
+                .padding(.horizontal, proxy.size.width > 720 ? 36 : 20)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom) {
+                if !split && !inline {
+                    scanAction
+                        .frame(maxWidth: 560)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity)
+                        .background(.regularMaterial)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .tint(accent)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "viewfinder")
+                .overlay(Image(systemName: "cube.fill").font(.system(size: 17)))
+                .font(.system(size: 33, weight: .medium))
+                .foregroundStyle(accent)
+                .accessibilityHidden(true)
+            Text("RoomPlan")
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            headerButton("questionmark", label: L10n.Help.title.localized, id: "home.help", route: .help)
+            headerButton("gearshape", label: L10n.Settings.title.localized, id: "home.settings", route: .settings)
         }
     }
 
-    // MARK: - Actions
-
-    @objc private func startScan() {
-        guard !isStartingScan else { return }
-
-        guard RoomCaptureSession.isSupported else {
-            showUnsupportedDeviceAlert()
-            return
+    private func headerButton(_ symbol: String, label: String, id: String, route: HomeRoute) -> some View {
+        Button { open(route) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .medium))
+                .frame(width: 44, height: 44)
+                .background(panel, in: Circle())
         }
+        .foregroundStyle(.primary)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
 
-        // Load from Main.storyboard since HomeViewController is created programmatically
-        let storyboard = UIStoryboard(name: "Main", bundle: nil)
-        guard let viewController = storyboard.instantiateViewController(
-            withIdentifier: "RoomCaptureViewNavigationController") as? UINavigationController else {
-            showError(message: "Unable to start scanning - RoomCaptureViewController not found in storyboard")
-            #if DEBUG
-            print("❌ Failed to load RoomCaptureViewNavigationController from Main.storyboard")
-            #endif
-            return
+    private var example: some View {
+        Button { open(.example) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Label("home.example".localized, systemImage: "cube")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(accent)
+                    .padding(.vertical, 7).padding(.horizontal, 12)
+                    .background(panel.opacity(0.9), in: Capsule())
+                    .padding([.top, .leading], 16)
+                Image("ExamplePreview")
+                    .resizable()
+                    .scaledToFit()
+                    .shadow(color: Color(red: 0.05, green: 0.14, blue: 0.32).opacity(dark ? 0.55 : 0.21), radius: 12, y: 12)
+                    .frame(maxWidth: 600, maxHeight: 500)
+                    .padding(.horizontal, 16)
+                    .padding(.top, -12)
+                    .frame(maxWidth: .infinity)
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(ExampleRoom.title)
+                            .font(.title2.bold())
+                        Text(ExampleRoom.measurements)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 44, height: 44)
+                        .background(panel, in: Circle())
+                }
+                .padding(20)
+            }
+            .background {
+                ZStack {
+                    LinearGradient(colors: dark ? [Color(red: 0.09, green: 0.18, blue: 0.32), Color(red: 0.12, green: 0.14, blue: 0.19)]
+                                   : [Color(red: 0.84, green: 0.91, blue: 1), Color(red: 0.94, green: 0.96, blue: 1)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Canvas { context, size in
+                        var dots = Path()
+                        for x in stride(from: 8, to: size.width, by: 16) {
+                            for y in stride(from: 8, to: size.height, by: 16) {
+                                dots.addEllipse(in: CGRect(x: x, y: y, width: 1.6, height: 1.6))
+                            }
+                        }
+                        context.fill(dots, with: .color(accent.opacity(0.3)))
+                    }
+                    .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
+                }
+            }
+            .clipShape(.rect(cornerRadius: 28))
+            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(accent.opacity(0.10)))
+            .contentShape(.rect(cornerRadius: 28))
         }
-
-        viewController.modalPresentationStyle = .fullScreen
-        present(viewController, animated: true)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home.example")
     }
 
-    @objc private func showSavedRooms() {
-        let savedRoomsVC = SavedRoomsViewController()
-        let navController = UINavigationController(rootViewController: savedRoomsVC)
-        present(navController, animated: true)
+    private var rooms: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("home.library".localized).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { open(.library) } label: {
+                    HStack(spacing: 4) {
+                        Text("home.all".localized)
+                        Image(systemName: "chevron.forward").font(.footnote.bold())
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                }
+                .accessibilityLabel(L10n.SavedRooms.title.localized)
+                .accessibilityIdentifier("home.library")
+            }
+            VStack(spacing: 0) {
+                if library.rooms.isEmpty {
+                    Button { open(.file) } label: {
+                        roomRow(icon: "folder", title: "home.openFile".localized, detail: "home.fileHint".localized)
+                    }
+                    .accessibilityIdentifier("home.openFile")
+                } else {
+                    ForEach(library.rooms.prefix(3)) { room in
+                        if room.id != library.rooms.first?.id { Divider().padding(.leading, 76) }
+                        Button { open(.recent(room)) } label: {
+                            roomRow(icon: "square.3.layers.3d", title: room.name, detail: room.formattedDate, room: room)
+                        }
+                        .accessibilityIdentifier("home.recent.\(room.id)")
+                    }
+                    Divider().padding(.leading, 76)
+                    Button { open(.file) } label: {
+                        Label("home.openFile".localized, systemImage: "folder")
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .foregroundStyle(accent)
+                    }
+                    .accessibilityIdentifier("home.openFile")
+                }
+            }
+            .buttonStyle(.plain)
+            .background(panel, in: .rect(cornerRadius: 20))
+        }
     }
 
-    @objc private func showSettings() {
-        let settingsVC = SettingsViewController(style: .insetGrouped)
-        let navController = UINavigationController(rootViewController: settingsVC)
-        present(navController, animated: true)
+    private func roomRow(icon: String, title: String, detail: String, room: SavedRoom? = nil) -> some View {
+        HStack(spacing: 14) {
+            RoomThumbnail(room: room, fallback: icon)
+                .foregroundStyle(accent)
+                .frame(width: 46, height: 46)
+                .background(accent.opacity(0.09), in: .rect(cornerRadius: 13))
+                .clipShape(.rect(cornerRadius: 13))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).lineLimit(2)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
+        }
+        .padding(16)
+        .contentShape(Rectangle())
     }
 
-    @objc private func showHelp() {
-        let helpVC = HelpViewController()
-        let navController = UINavigationController(rootViewController: helpVC)
-        present(navController, animated: true)
+    private var scanAction: some View {
+        VStack(spacing: 10) {
+            Button { open(supportsScan ? .scan : .guide) } label: {
+                Label(supportsScan ? L10n.Home.NewScan.title.localized : "home.scanGuide".localized,
+                      systemImage: supportsScan ? "viewfinder" : "book")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .foregroundStyle(.white)
+                    .background(Color(red: 0.08, green: 0.36, blue: 0.88), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(supportsScan ? "home.scan" : "home.guide")
+            if !supportsScan {
+                Text(L10n.Home.NewScan.noLidar.localized)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
     }
+}
 
-    @objc private func openRecentRoom(_ sender: UIButton) {
-        showSavedRooms()
-    }
+private struct RoomThumbnail: View {
+    let room: SavedRoom?
+    let fallback: String
+    @State private var thumbnail: UIImage?
 
-    // MARK: - Alerts
-
-    private func showUnsupportedDeviceAlert() {
-        let alert = UIAlertController(
-            title: L10n.Alert.unsupportedDeviceTitle.localized,
-            message: L10n.Alert.unsupportedDeviceMessage.localized,
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
-        present(alert, animated: true)
-    }
-
-    private func showError(message: String) {
-        let alert = UIAlertController(
-            title: L10n.Common.error.localized,
-            message: message,
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
-        present(alert, animated: true)
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(uiImage: thumbnail).resizable().scaledToFit()
+            } else {
+                Image(systemName: fallback).font(.title2)
+            }
+        }
+        .task(id: room?.id) {
+            guard let room, let url = RoomStorageManager.shared.getFloorPlanURL(for: room),
+                  let image = UIImage(contentsOfFile: url.path) else { return }
+            let preview = await image.byPreparingThumbnail(ofSize: CGSize(width: 138, height: 138))
+            if !Task.isCancelled { thumbnail = preview }
+        }
     }
 }

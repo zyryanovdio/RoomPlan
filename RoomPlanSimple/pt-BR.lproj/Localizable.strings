@@ -19,12 +19,12 @@
 // MARK: - Home Screen
 "home.title" = "RoomPlan";
 "home.header" = "Scanner 3D de Ambientes";
-"home.newScan.title" = "Iniciar Nova Digitalização";
+"home.newScan.title" = "Escanear ambiente";
 "home.newScan.subtitle" = "Digitalize um ambiente com LiDAR";
-"home.newScan.noLidar" = "Requer scanner LiDAR • Visualize os ambientes salvos";
+"home.newScan.noLidar" = "Para escanear, use um dispositivo com LiDAR.";
 "home.savedRooms.title" = "Ambientes Salvos";
 "home.savedRooms.subtitle" = "Visualize e gerencie suas digitalizações";
-"home.savedRooms.count" = "%d %@ %@";
+"home.savedRooms.count" = "%d %@";
 "home.savedRooms.room" = "ambiente";
 "home.savedRooms.rooms" = "ambientes";
 "home.help.title" = "Ajuda e Recursos";
@@ -36,8 +36,8 @@
 // MARK: - Features List
 "feature.3dCapture.title" = "Captura 3D de Ambientes";
 "feature.3dCapture.description" = "Digitalização de ambientes com LiDAR";
-"feature.wifiHeatmap.title" = "Mapa de Calor WiFi";
-"feature.wifiHeatmap.description" = "Rastreie a intensidade do sinal no ambiente";
+"feature.wifiHeatmap.title" = "Demo de Wi-Fi";
+"feature.wifiHeatmap.description" = "O mapa simula um roteador no ponto inicial. Não mede sua rede nem usa sua localização.";
 "feature.photoCapture.title" = "Captura de Fotos";
 "feature.photoCapture.description" = "Tire fotos durante a digitalização";
 "feature.export.title" = "Múltiplas Exportações";
@@ -49,7 +49,7 @@
 "scan.title" = "Digitalizando";
 "scan.preparing" = "Preparando câmera...";
 "scan.instructions" = "Aponte seu dispositivo para o ambiente e mova-se devagar";
-"scan.wifiTracking" = "Rastreamento WiFi";
+"scan.wifiTracking" = "Demo de Wi-Fi";
 "scan.photosTaken" = "%d Fotos";
 "scan.duration" = "Duração: %@";
 "scan.done" = "Concluído";
@@ -108,17 +108,17 @@
 "viewer.title" = "Detalhes do Ambiente";
 "viewer.mode.info" = "Info";
 "viewer.mode.3d" = "Modelo 3D";
-"viewer.mode.floorPlan" = "Planta Baixa";
-"viewer.mode.wifi" = "Mapa de Calor WiFi";
+"viewer.mode.floorPlan" = "Planta";
+"viewer.mode.wifi" = "Demo de Wi-Fi";
 "viewer.mode.photos" = "Fotos";
 "viewer.export" = "Exportar";
 "viewer.noFloorPlan" = "Planta baixa não disponível";
 "viewer.no3DModel" = "Modelo 3D não disponível";
 "viewer.noWifiData" = "Dados WiFi não disponíveis para esta digitalização";
-"viewer.floorPlanHint" = "Belisque para dar zoom • Arraste para mover";
-"viewer.model3DHint" = "Arraste para girar • Belisque para dar zoom • Dois dedos para mover";
+"viewer.floorPlanHint" = "Use dois dedos para ampliar e toque duas vezes para redefinir.";
+"viewer.model3DHint" = "Arraste para girar e use dois dedos para ampliar.";
 "viewer.photosPlaceholder" = "Fotos capturadas durante a digitalização";
-"viewer.wifiSamplesCount" = "Mapa de calor WiFi: %d amostras coletadas";
+"viewer.wifiSamplesCount" = "Wi-Fi simulado · %d pontos";
 "viewer.info.name" = "Nome";
 "viewer.info.date" = "Data";
 "viewer.info.dimensions" = "Dimensões";
@@ -154,10 +154,10 @@
 "export.chooseFormat" = "Escolher formato de exportação";
 "export.toICloud" = "Exportar para iCloud Drive";
 "export.allToICloud" = "Exportar Tudo para iCloud Drive";
-"export.toICloudMessage" = "Todos os ambientes salvos serão copiados para o iCloud Drive onde ficarão visíveis no Finder do Mac.\n\nLocalização: iCloud Drive → RoomPlanExport";
+"export.toICloudMessage" = "Copiar capturas, fotos, notas e dados da demo de Wi-Fi para RoomPlanExport no iCloud Drive?";
 "export.copyingToICloud" = "Copiando ambientes para o iCloud Drive";
 "export.iCloudComplete" = "Exportação Concluída";
-"export.iCloudCompleteMessage" = "%d ambientes exportados para:\niCloud Drive → RoomPlanExport\n\nOs arquivos serão sincronizados com seu Mac em breve.";
+"export.iCloudCompleteMessage" = "%d ambientes copiados para RoomPlanExport.";
 "export.tryAgain" = "Tentar Novamente";
 "export.pngImage" = "Imagem PNG";
 "export.svgVector" = "SVG (Gráficos Vetoriais)";
@@ -175,8 +175,8 @@
 "settings.saving" = "Salvamento";
 "settings.language" = "Idioma";
 "settings.about" = "Sobre";
-"settings.wifiTracking.title" = "Rastreamento WiFi por Padrão";
-"settings.wifiTracking.subtitle" = "Ativar automaticamente o rastreamento de sinal WiFi ao iniciar uma digitalização";
+"settings.wifiTracking.title" = "Demo de Wi-Fi";
+"settings.wifiTracking.subtitle" = "Simular a cobertura sem medir o sinal.";
 "settings.autoSave.title" = "Salvar Automaticamente";
 "settings.autoSave.subtitle" = "Salvar automaticamente digitalizações concluídas na sua biblioteca";
 "settings.icloud.title" = "Sincronização iCloud";
@@ -211,8 +211,7 @@
 "alert.scanningUnavailable" = "Não foi possível iniciar a digitalização - RoomCaptureViewController não encontrado no storyboard";
 
 // MARK: - Permissions (Info.plist)
-"NSCameraUsageDescription" = "Este app requer acesso à sua câmera para usar o scanner LiDAR. Isso é usado para criar um modelo do seu ambiente para fins de planejamento. Suas imagens de câmera e dados LiDAR são usados apenas para este propósito e não são armazenados ou compartilhados.";
-"NSLocationWhenInUseUsageDescription" = "O acesso à localização é necessário para rastrear a intensidade do sinal WiFi durante a digitalização do ambiente. Isso permite mapear a cobertura WiFi em todo o espaço digitalizado. Seus dados de localização são usados apenas localmente e não são compartilhados.";
+"NSCameraUsageDescription" = "A câmera é usada para escanear ambientes e tirar fotos. Os dados são salvos no dispositivo ou no iCloud se a sincronização estiver ativa.";
 
 // MARK: - Floor Plan
 "floorPlan.title" = "Planta Baixa";
@@ -223,15 +222,15 @@
 "floorPlan.error" = "Falha ao gerar planta baixa";
 
 // MARK: - WiFi Heatmap
-"wifi.title" = "Mapa de Calor WiFi";
+"wifi.title" = "Demo de Wi-Fi";
 "wifi.signalStrength" = "Intensidade do Sinal";
 "wifi.excellent" = "Excelente";
 "wifi.good" = "Bom";
 "wifi.fair" = "Regular";
 "wifi.poor" = "Fraco";
 "wifi.noData" = "Nenhum dado WiFi coletado";
-"wifi.trackingTitle" = "Rastreamento de Sinal WiFi";
-"wifi.trackingMessage" = "Para rastrear a intensidade do sinal WiFi durante a digitalização, este app precisa de permissão de localização. Estes dados são armazenados localmente e não são compartilhados.";
+"wifi.trackingTitle" = "Demo de Wi-Fi";
+"wifi.trackingMessage" = "O mapa simula um roteador no ponto inicial. Não mede sua rede nem usa sua localização.";
 "wifi.enable" = "Ativar";
 "wifi.samples" = "%d amostras";
 
@@ -239,8 +238,8 @@
 "onboarding.welcome" = "Bem-vindo ao RoomPlan";
 "onboarding.feature1.title" = "Digitalize Ambientes em 3D";
 "onboarding.feature1.description" = "Use o scanner LiDAR do seu dispositivo para criar modelos 3D precisos de qualquer ambiente";
-"onboarding.feature2.title" = "Rastreie Cobertura WiFi";
-"onboarding.feature2.description" = "Mapeie a intensidade do sinal WiFi para otimizar sua rede";
+"onboarding.feature2.title" = "Demo de Wi-Fi";
+"onboarding.feature2.description" = "O mapa simula um roteador no ponto inicial. Não mede sua rede nem usa sua localização.";
 "onboarding.feature3.title" = "Exporte e Compartilhe";
 "onboarding.feature3.description" = "Exporte para múltiplos formatos para software de design e planejamento";
 "onboarding.getStarted" = "Começar";
@@ -262,21 +261,20 @@
 "roomType.livingRoom" = "Sala de Estar";
 "roomType.diningRoom" = "Sala de Jantar";
 "roomType.office" = "Escritório";
-"roomType.unknown" = "Desconhecido";
-"export.complete" = "Exportação completa (Todos os dados)";
+"roomType.unknown" = "Ambiente";
 
 // MARK: - Ajuda Conteúdo
 "help.tips" = "Dicas Pro";
-"help.gettingStarted.content" = "Este app usa o scanner LiDAR do seu dispositivo para criar modelos 3D precisos de ambientes.\n\nRequisitos para Digitalizar:\n• iPhone 12 Pro ou posterior\n• iPad Pro (2020 ou posterior)\n• iOS 16.0 ou posterior\n\nNota: Você pode visualizar ambientes salvos em qualquer dispositivo, mesmo sem LiDAR! Use iCloud para sincronizar ambientes entre dispositivos.";
+"help.gettingStarted.content" = "Use um iPhone ou iPad com LiDAR e iOS ou iPadOS 18.6 ou posterior. Sem LiDAR, explore o exemplo e as capturas do iCloud.";
 "help.icloudSetup.content" = "Ative a sincronização iCloud para acessar seus ambientes salvos em todos os seus dispositivos - mesmo aqueles sem LiDAR!\n\nComo Ativar:\n1. Vá para Configurações (ícone de engrenagem)\n2. Ative \"Sincronização iCloud\"\n3. Seus ambientes serão sincronizados automaticamente\n\nRequisitos:\n• Conectado ao iCloud nas Configurações do iOS\n• iCloud Drive ativado\n• Conexão com a Internet\n\nBenefícios:\n• Acesse digitalizações de dispositivos sem LiDAR\n• Backup automático de suas digitalizações\n• Compartilhe ambientes entre iPhone e iPad\n• Visualize modelos 3D em qualquer lugar";
 "help.scanning.content" = "1. Toque em \"Iniciar Nova Digitalização\" na tela inicial\n2. Aponte seu dispositivo para um canto do ambiente\n3. Mova-se lentamente ao longo de cada parede, mantendo a parede à vista\n4. Digitalize todas as paredes, janelas, portas e aberturas\n5. Inclua móveis e objetos que deseja capturar\n6. Observe a pré-visualização inferior para ver seu progresso\n7. Toque em \"Concluído\" quando o ambiente estiver completo\n\nDicas para Melhores Resultados:\n• Mantenha seu dispositivo na vertical\n• Mova-se lenta e constantemente\n• Garanta boa iluminação\n• Digitalize cada parede pelo menos uma vez\n• Aproxime-se dos detalhes que deseja capturar";
 "help.exporting.content" = "Após completar uma digitalização, você pode exportá-la em múltiplos formatos:\n\nFormatos de Modelo 3D:\n• USDZ - Melhor para dispositivos Apple, AR Quick Look\n• OBJ - Formato 3D universal para software de modelagem\n• STL - Para aplicações de impressão 3D\n\nFormatos de Planta Baixa:\n• PNG - Imagem para compartilhamento rápido\n• SVG - Formato vetorial para design gráfico\n• DXF - Formato CAD para arquitetos/designers\n\nPara exportar:\n1. Complete sua digitalização ou abra um ambiente salvo\n2. Toque no botão exportar\n3. Escolha seu formato\n4. Compartilhe via AirDrop, email ou salve em Arquivos\n\nTodas as medidas estão incluídas nos arquivos exportados.";
 "help.feature.3d.title" = "Captura 3D de Ambiente";
 "help.feature.3d.description" = "Crie modelos 3D precisos com tecnologia LiDAR. O app detecta automaticamente paredes, janelas, portas e móveis.";
-"help.feature.wifi.title" = "Mapa de Calor WiFi";
-"help.feature.wifi.description" = "Ative o rastreamento WiFi durante a digitalização para criar um mapa de calor de intensidade de sinal. Perfeito para planejar a localização do roteador. Requer permissão de localização.";
+"help.feature.wifi.title" = "Demo de Wi-Fi";
+"help.feature.wifi.description" = "O mapa simula um roteador no ponto inicial. Não mede sua rede nem usa sua localização.";
 "help.feature.photo.title" = "Captura de Fotos";
-"help.feature.photo.description" = "Tire fotos durante a digitalização para documentar o espaço. As fotos são salvas com sua digitalização e exibidas na planta baixa.";
+"help.feature.photo.description" = "Tire fotos durante a captura e veja-as no ambiente salvo.";
 "help.feature.export.title" = "Múltiplos Formatos de Exportação";
 "help.feature.export.description" = "Exporte suas digitalizações em vários formatos:\n• USDZ - Modelo 3D para AR/Visualização\n• OBJ - Modelo 3D para software CAD\n• STL - Modelo 3D para impressão 3D\n• DXF - Planta para CAD\n• SVG - Planta vetorial\n• PNG - Imagem da planta";
 "help.feature.icloud.title" = "Sincronização iCloud (Opcional)";
@@ -297,8 +295,8 @@
 "help.trouble.poorQuality.description" = "Tente estas soluções:\n• Melhore a iluminação do ambiente\n• Mova-se mais devagar\n• Aproxime-se mais das paredes e objetos\n• Digitalize cada parede múltiplas vezes\n• Limpe obstruções da lente da câmera";
 "help.trouble.disappeared.title" = "Digitalizações Desaparecidas";
 "help.trouble.disappeared.description" = "Se as digitalizações estiverem faltando após atualizar o app:\n• Verifique Configurações → Sincronização iCloud\n• As digitalizações agora são armazenadas em Suporte de Aplicativo\n• Digitalizações antigas podem estar na pasta Documentos";
-"help.trouble.wifi.title" = "Mapa de Calor WiFi Não Funciona";
-"help.trouble.wifi.description" = "O rastreamento WiFi requer:\n• Permissão de localização (Configurações → Privacidade → Localização)\n• WiFi ativado no dispositivo\n• Conectado a uma rede WiFi\n• Ativado na tela de digitalização ou em Configurações";
+"help.trouble.wifi.title" = "Como funciona a demo de Wi-Fi?";
+"help.trouble.wifi.description" = "O mapa simula um roteador no ponto inicial. Não mede sua rede nem usa sua localização.";
 
 // MARK: - Object Types
 "object.bed" = "Cama";
@@ -325,3 +323,23 @@
 
 // MARK: - Floor Plan Export
 "floorPlan.export" = "Exportar Planta Baixa";
+
+// MARK: - Library and viewer
+"home.example" = "Ambiente de exemplo";
+"home.library" = "Meus ambientes";
+"home.all" = "Ver tudo";
+"home.scanGuide" = "Como escanear um ambiente";
+"floorPlan.labels" = "Rótulos";
+"stats.height" = "Altura";
+"stats.wallArea" = "Área das paredes";
+"stats.volume" = "Volume";
+"stats.openingCount" = "Aberturas";
+"scan.discardTitle" = "Descartar a captura não salva?";
+"scan.discard" = "Descartar";
+"scan.photoFailed" = "Não foi possível salvar a foto";
+"library.notes" = "Notas";
+"library.noResults" = "Nenhum resultado";
+"viewer.reset" = "Redefinir vista";
+"wifi.demo" = "Demo";
+"home.openFile" = "Abrir modelo USDZ";
+"home.fileHint" = "Prévia 3D do app Arquivos.";

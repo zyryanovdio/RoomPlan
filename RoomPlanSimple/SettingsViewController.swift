@@ -49,18 +49,21 @@ class SettingsViewController: UITableViewController {
     // MARK: - Properties
 
     private let settings = AppSettings.shared
+    var onChange: (() -> Void)?
 
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = L10n.Settings.title.localized
+        NotificationCenter.default.addObserver(self, selector: #selector(languageChanged), name: .languageDidChange, object: nil)
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .done,
             target: self,
             action: #selector(dismissSettings)
         )
 
+        navigationItem.rightBarButtonItem?.accessibilityIdentifier = "settings.done"
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Cell")
         tableView.register(SwitchCell.self, forCellReuseIdentifier: "SwitchCell")
     }
@@ -68,6 +71,7 @@ class SettingsViewController: UITableViewController {
     // MARK: - Actions
 
     @objc private func dismissSettings() {
+        onChange?()
         dismiss(animated: true)
     }
 
@@ -157,25 +161,30 @@ class SettingsViewController: UITableViewController {
                 title: L10n.Settings.ICloud.title.localized,
                 subtitle: subtitle,
                 isOn: settings.iCloudSyncEnabled
-            ) { [weak self] isOn in
+            ) { [weak self, weak cell] isOn in
                 guard let self = self else { return }
                 if isOn && !self.settings.isICloudAvailable {
                     // Show alert that iCloud is not available
                     self.showICloudNotAvailableAlert()
                     // Reset toggle
-                    cell.switchControl.setOn(false, animated: true)
+                    cell?.switchControl.setOn(false, animated: true)
                 } else {
                     self.settings.iCloudSyncEnabled = isOn
                 }
             }
             // Disable toggle if iCloud not available
-            cell.switchControl.isEnabled = settings.isICloudAvailable
+            cell.switchControl.isEnabled = settings.isICloudAvailable || settings.iCloudSyncEnabled
             return cell
 
         case .exportToiCloudDrive:
             let cell = tableView.dequeueReusableCell(withIdentifier: "Cell", for: indexPath)
-            cell.textLabel?.text = L10n.Export.allToICloud.localized
-            cell.textLabel?.textColor = .systemBlue
+            var content = cell.defaultContentConfiguration()
+            cell.accessibilityIdentifier = "settings.cloudExport"
+            content.text = L10n.Export.allToICloud.localized
+            content.textProperties.color = .systemBlue
+            content.image = UIImage(systemName: "icloud.and.arrow.up")
+            cell.contentConfiguration = content
+            cell.selectionStyle = .default
             cell.accessoryType = .disclosureIndicator
             return cell
         }
@@ -186,9 +195,12 @@ class SettingsViewController: UITableViewController {
         case .appLanguage:
             let cell = tableView.dequeueReusableCell(withIdentifier: "Cell", for: indexPath)
             var content = cell.defaultContentConfiguration()
+            content.image = UIImage(systemName: "globe")
             content.text = L10n.Settings.AppLanguage.title.localized
             content.secondaryText = settings.appLanguage.displayName
             cell.contentConfiguration = content
+            cell.accessibilityIdentifier = "settings.language"
+            cell.selectionStyle = .default
             cell.accessoryType = .disclosureIndicator
             return cell
         }
@@ -198,6 +210,8 @@ class SettingsViewController: UITableViewController {
         let cell = tableView.dequeueReusableCell(withIdentifier: "Cell", for: indexPath)
         var content = cell.defaultContentConfiguration()
 
+        cell.accessibilityIdentifier = nil
+        cell.accessoryType = .none
         switch row {
         case .version:
             content.text = L10n.Settings.version.localized
@@ -270,7 +284,7 @@ class SettingsViewController: UITableViewController {
     private func showLanguagePicker() {
         let alert = UIAlertController(
             title: L10n.Settings.AppLanguage.title.localized,
-            message: L10n.Settings.AppLanguage.subtitle.localized,
+            message: nil,
             preferredStyle: .actionSheet
         )
 
@@ -294,23 +308,27 @@ class SettingsViewController: UITableViewController {
 
     private func changeLanguage(to language: AppSettings.AppLanguage) {
         settings.appLanguage = language
+    }
+
+    @objc private func languageChanged() {
+        title = L10n.Settings.title.localized
         tableView.reloadData()
-
-        // Show restart prompt
-        let alert = UIAlertController(
-            title: L10n.Settings.LanguageRestart.title.localized,
-            message: L10n.Settings.LanguageRestart.message.localized,
-            preferredStyle: .alert
-        )
-
-        alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
-
-        present(alert, animated: true)
+        onChange?()
     }
 
     // MARK: - iCloud Drive Export
 
     private func exportAllToiCloudDrive() {
+        guard settings.isICloudAvailable else {
+            showICloudNotAvailableAlert()
+            return
+        }
+        guard !RoomStorageManager.shared.getSavedRooms().isEmpty else {
+            let alert = UIAlertController(title: L10n.SavedRooms.empty.localized, message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
+            present(alert, animated: true)
+            return
+        }
         let alert = UIAlertController(
             title: L10n.Export.toICloud.localized,
             message: L10n.Export.toICloudMessage.localized,
@@ -332,151 +350,64 @@ class SettingsViewController: UITableViewController {
             message: L10n.Export.copyingToICloud.localized,
             preferredStyle: .alert
         )
-        present(progressAlert, animated: true)
-
-        Task {
-            do {
-                // Get all saved rooms
-                let rooms = RoomStorageManager.shared.getSavedRooms()
-
-                // Get iCloud Drive URL
-                guard let iCloudDrive = FileManager.default.url(forUbiquityContainerIdentifier: nil)?
-                    .appendingPathComponent("RoomPlanExport") else {
-                    throw NSError(domain: "SettingsViewController", code: 1,
-                                userInfo: [NSLocalizedDescriptionKey: "iCloud Drive not available"])
-                }
-
-                // Create export directory
-                try FileManager.default.createDirectory(at: iCloudDrive, withIntermediateDirectories: true)
-
-                // Export each room
-                var exportedCount = 0
-                for room in rooms {
-                    let roomDir = iCloudDrive.appendingPathComponent(room.name.replacingOccurrences(of: "/", with: "-"))
-                    try? FileManager.default.createDirectory(at: roomDir, withIntermediateDirectories: true)
-
-                    // Copy USDZ file
-                    let sourceUSDZ = RoomStorageManager.shared.getRoomFileURL(for: room, filename: "\(room.id.uuidString).usdz")
-                    let destUSDZ = roomDir.appendingPathComponent("\(room.name).usdz")
-                    try? FileManager.default.copyItem(at: sourceUSDZ, to: destUSDZ)
-
-                    // Copy floor plan
-                    let sourceFloorPlan = RoomStorageManager.shared.getRoomFileURL(for: room, filename: "\(room.id.uuidString)_floorplan.png")
-                    let destFloorPlan = roomDir.appendingPathComponent("FloorPlan.png")
-                    try? FileManager.default.copyItem(at: sourceFloorPlan, to: destFloorPlan)
-
-                    // Copy metadata as JSON
-                    let metadata = """
-                    {
-                        "name": "\(room.name)",
-                        "date": "\(room.date)",
-                        "walls": \(room.wallCount),
-                        "windows": \(room.windowCount),
-                        "doors": \(room.doorCount),
-                        "objects": \(room.objectCount)
-                    }
-                    """
-                    let metadataURL = roomDir.appendingPathComponent("metadata.json")
-                    try? metadata.write(to: metadataURL, atomically: true, encoding: .utf8)
-
-                    exportedCount += 1
-                }
-
-                // Dismiss progress and show success
-                await MainActor.run {
-                    progressAlert.dismiss(animated: true) {
-                        let successAlert = UIAlertController(
-                            title: L10n.Export.iCloudComplete.localized,
-                            message: L10n.Export.iCloudCompleteMessage.localized(exportedCount),
-                            preferredStyle: .alert
-                        )
-                        successAlert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
-                        self.present(successAlert, animated: true)
-                    }
-                }
-
-            } catch {
-                // Dismiss progress and show error
-                await MainActor.run {
-                    progressAlert.dismiss(animated: true) {
-                        let errorAlert = UIAlertController(
-                            title: L10n.Export.error.localized,
-                            message: error.localizedDescription,
-                            preferredStyle: .alert
-                        )
-                        errorAlert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
-                        self.present(errorAlert, animated: true)
-                    }
-                }
+        present(progressAlert, animated: true) {
+            let storage = RoomStorageManager.shared
+            let rooms = storage.getSavedRooms()
+            guard let cloud = FileManager.default.url(forUbiquityContainerIdentifier: nil) else {
+                progressAlert.dismiss(animated: true) { self.showICloudNotAvailableAlert() }
+                return
             }
+            let result: UIAlertController
+            do {
+                let destination = cloud.appendingPathComponent("Documents/RoomPlanExport", isDirectory: true)
+                _ = try storage.exportMultipleRooms(rooms, to: destination)
+                result = UIAlertController(title: L10n.Export.iCloudComplete.localized,
+                                           message: L10n.Export.iCloudCompleteMessage.localized(rooms.count),
+                                           preferredStyle: .alert)
+            } catch {
+                result = UIAlertController(title: L10n.Export.error.localized,
+                                           message: error.localizedDescription, preferredStyle: .alert)
+            }
+            result.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
+            progressAlert.dismiss(animated: true) { self.present(result, animated: true) }
         }
     }
 }
 
 // MARK: - SwitchCell
 
-private class SwitchCell: UITableViewCell {
-
-    private let titleLabel = UILabel()
-    private let subtitleLabel = UILabel()
-    private let toggleSwitch = UISwitch()
+private final class SwitchCell: UITableViewCell {
+    let switchControl = UISwitch()
     private var onToggle: ((Bool) -> Void)?
-
-    /// Public access to the switch for external configuration
-    var switchControl: UISwitch {
-        return toggleSwitch
-    }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        setupUI()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupUI() {
         selectionStyle = .none
-
-        titleLabel.font = .systemFont(ofSize: 17)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        subtitleLabel.font = .systemFont(ofSize: 13)
-        subtitleLabel.textColor = .secondaryLabel
-        subtitleLabel.numberOfLines = 0
-        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        toggleSwitch.addTarget(self, action: #selector(switchToggled), for: .valueChanged)
-        toggleSwitch.translatesAutoresizingMaskIntoConstraints = false
-
-        contentView.addSubview(titleLabel)
-        contentView.addSubview(subtitleLabel)
-        contentView.addSubview(toggleSwitch)
-
-        NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: toggleSwitch.leadingAnchor, constant: -12),
-
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitleLabel.trailingAnchor.constraint(equalTo: toggleSwitch.leadingAnchor, constant: -12),
-            subtitleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
-
-            toggleSwitch.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            toggleSwitch.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
-        ])
+        switchControl.addTarget(self, action: #selector(switchToggled), for: .valueChanged)
+        accessoryView = switchControl
     }
+
+    required init?(coder: NSCoder) { fatalError("Use init(style:reuseIdentifier:)") }
 
     func configure(title: String, subtitle: String, isOn: Bool, onToggle: @escaping (Bool) -> Void) {
-        titleLabel.text = title
-        subtitleLabel.text = subtitle
-        toggleSwitch.isOn = isOn
+        var content = defaultContentConfiguration()
+        content.text = title
+        content.textProperties.numberOfLines = 0
+        content.secondaryText = subtitle
+        content.secondaryTextProperties.numberOfLines = 0
+        content.secondaryTextProperties.color = .secondaryLabel
+        content.textToSecondaryTextVerticalPadding = 4
+        content.directionalLayoutMargins.top = 13
+        content.directionalLayoutMargins.bottom = 13
+        contentConfiguration = content
+        switchControl.accessibilityLabel = title
+        switchControl.accessibilityHint = subtitle
+        switchControl.isEnabled = true
+        switchControl.isOn = isOn
         self.onToggle = onToggle
     }
 
     @objc private func switchToggled() {
-        onToggle?(toggleSwitch.isOn)
+        onToggle?(switchControl.isOn)
     }
 }

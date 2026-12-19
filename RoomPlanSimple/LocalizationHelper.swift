@@ -11,13 +11,13 @@ import Foundation
 extension String {
     /// Returns the localized string for the given key
     var localized: String {
-        return NSLocalizedString(self, tableName: "Localizable", bundle: Bundle.main, value: self, comment: "")
+        return AppSettings.shared.languageBundle.localizedString(forKey: self, value: self, table: "Localizable")
     }
 
     /// Returns the localized string with formatted arguments
     func localized(_ arguments: CVarArg...) -> String {
         let format = self.localized
-        return String(format: format, arguments: arguments)
+        return String(format: format, locale: Locale.current, arguments: arguments)
     }
 }
 
@@ -340,6 +340,7 @@ enum L10n {
 
     // MARK: - Floor Plan
     enum FloorPlan {
+        static let labels = "floorPlan.labels"
         static let title = "floorPlan.title"
         static let dimensions = "floorPlan.dimensions"
         static let measurements = "floorPlan.measurements"
@@ -404,6 +405,10 @@ enum L10n {
 
     // MARK: - Statistics
     enum Stats {
+        static let height = "stats.height"
+        static let wallArea = "stats.wallArea"
+        static let volume = "stats.volume"
+        static let openingCount = "stats.openingCount"
         static let empty = "stats.empty"
         static let wallCount = "stats.wallCount"
         static let doorCount = "stats.doorCount"

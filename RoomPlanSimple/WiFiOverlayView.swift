@@ -7,6 +7,7 @@
 */
 
 import UIKit
+import ARKit
 import simd
 
 @MainActor
@@ -24,7 +25,6 @@ final class WiFiOverlayView: UIView {
     private var wifiSamples: [WiFiSampleDisplay] = []
     private var coveragePoints: [CoveragePoint] = []
     private var cameraPosition: SIMD3<Float> = .zero
-    private var cameraForward: SIMD3<Float> = SIMD3<Float>(0, 0, -1)
 
     // MARK: - Display Models
 
@@ -104,11 +104,36 @@ final class WiFiOverlayView: UIView {
         setNeedsDisplay()
     }
 
-    /// Update camera position for proper projection
-    func updateCameraTransform(position: SIMD3<Float>, forward: SIMD3<Float>) {
-        cameraPosition = position
-        cameraForward = normalize(forward)
-        updateProjections()
+    /// Project into the same viewport as RoomCaptureView. Reject points behind
+    /// the camera and at its origin before the perspective divide.
+    func updateProjection(camera: ARCamera, session: ARSession) {
+        guard !bounds.isEmpty, let orientation = window?.windowScene?.effectiveGeometry.interfaceOrientation else { return }
+        let transform = camera.transform
+        let origin = transform.columns.3
+        let axis = transform.columns.2
+        cameraPosition = SIMD3(origin.x, origin.y, origin.z)
+        let forward = -SIMD3(axis.x, axis.y, axis.z)
+
+        func project(_ point: SIMD3<Float>) -> CGPoint? {
+            guard simd_dot(point - cameraPosition, forward) > 0.05 else { return nil }
+            #if compiler(>=6.4)
+            if #available(iOS 27, *) {
+                guard let angle = session.viewRotationAngle else { return nil }
+                return camera.projectPoint(point, viewRotationAngle: angle, viewportSize: bounds.size)
+            } else {
+                return camera.projectPoint(point, orientation: orientation, viewportSize: bounds.size)
+            }
+            #else
+            return camera.projectPoint(point, orientation: orientation, viewportSize: bounds.size)
+            #endif
+        }
+
+        for index in wifiSamples.indices {
+            wifiSamples[index].screenPosition = project(wifiSamples[index].position)
+        }
+        for index in coveragePoints.indices {
+            coveragePoints[index].screenPosition = project(coveragePoints[index].position)
+        }
         setNeedsDisplay()
     }
 
@@ -218,45 +243,6 @@ final class WiFiOverlayView: UIView {
         }
 
         context.restoreGState()
-    }
-
-    // MARK: - Projection
-
-    private func updateProjections() {
-        // Simple 3D to 2D projection
-        // This is a simplified projection - assumes camera looking down negative Z
-
-        for i in 0..<wifiSamples.count {
-            wifiSamples[i].screenPosition = projectToScreen(wifiSamples[i].position)
-        }
-
-        for i in 0..<coveragePoints.count {
-            coveragePoints[i].screenPosition = projectToScreen(coveragePoints[i].position)
-        }
-    }
-
-    private func projectToScreen(_ worldPos: SIMD3<Float>) -> CGPoint {
-        // Relative position to camera
-        let relative = worldPos - cameraPosition
-
-        // Simple perspective projection
-        // Assuming vertical FOV of ~60 degrees
-        let fov: Float = 60.0 * .pi / 180.0
-        let aspectRatio = Float(bounds.width / bounds.height)
-
-        // Project to normalized device coordinates
-        let z = max(relative.z, 0.1) // Prevent division by zero
-        let tanHalfFov = tan(fov / 2.0)
-
-        // Perspective divide
-        let ndcX = relative.x / (z * tanHalfFov * aspectRatio)
-        let ndcY = -relative.y / (z * tanHalfFov) // Flip Y for screen coordinates
-
-        // Convert to screen space
-        let screenX = (ndcX + 1.0) * Float(bounds.width) / 2.0
-        let screenY = (ndcY + 1.0) * Float(bounds.height) / 2.0
-
-        return CGPoint(x: CGFloat(screenX), y: CGFloat(screenY))
     }
 
     // MARK: - Helpers

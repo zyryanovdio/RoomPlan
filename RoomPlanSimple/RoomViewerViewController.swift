@@ -1,656 +1,468 @@
-//
-//  RoomViewerViewController.swift
-//  RoomPlanSimple
-//
-//  Comprehensive viewer for saved rooms - floor plan, 3D model, photos, WiFi data
-//
-
 import UIKit
-import RoomPlan
 import SceneKit
+import QuickLook
+import ImageIO
+import SwiftUI
 
 @MainActor
-class RoomViewerViewController: UIViewController {
+final class RoomViewerViewController: UIViewController {
+    private enum Mode {
+        case plan, model, photos, wifi
 
-    // MARK: - Types
-
-    private enum ViewMode {
-        case floorPlan
-        case model3D
-        case photos
-        case wifiHeatmap
+        var title: String {
+            switch self {
+            case .plan: return L10n.Viewer.Mode.floorPlan.localized
+            case .model: return "3D"
+            case .photos: return L10n.Viewer.Mode.photos.localized
+            case .wifi: return "Wi-Fi"
+            }
+        }
     }
 
-    // MARK: - Properties
+    private let room: SavedRoom
+    private let storage: RoomStorageManager
+    private let isExample: Bool
+    private lazy var modelURL = storage.getUsdzURL(for: room)
+    private lazy var previewURL = storage.getFloorPlanURL(for: room)
+    private lazy var photoURLs = storage.photoURLs(for: room)
+    private lazy var geometry = storage.loadFloorPlanData(for: room)
+    private lazy var samples = storage.loadWiFiSamples(for: room)
+    private lazy var hasModel = FileManager.default.fileExists(atPath: modelURL.path)
+    private var modes: [Mode] = []
+    private let selector = UISegmentedControl()
+    private let canvas = UIView()
+    private let hint = UILabel()
+    private let summary = UIButton(type: .system)
+    private var modelView: SCNView?
+    private var modelSpan: Float = 1
+    private var modelStart = simd_float4x4(1)
+    private var modelCenter = SCNVector3Zero
+    private var lastCanvasSize = CGSize.zero
 
-    private let savedRoom: SavedRoom
-    private var wifiSamples: [WiFiSample] = []
-    private var currentMode: ViewMode = .floorPlan
-    private var floorPlanImage: UIImage?
-
-    // UI Components
-    private let segmentedControl = UISegmentedControl(items: [
-        L10n.Viewer.Mode.floorPlan.localized,
-        L10n.Viewer.Mode.model3D.localized,
-        L10n.Viewer.Mode.photos.localized,
-        L10n.Viewer.Mode.wifi.localized
-    ])
-    private let containerView = UIView()
-
-
-    // MARK: - Initialization
-
-    init(savedRoom: SavedRoom) {
-        self.savedRoom = savedRoom
+    init(savedRoom: SavedRoom, storage: RoomStorageManager, isExample: Bool = false) {
+        room = savedRoom
+        self.storage = storage
+        self.isExample = isExample
         super.init(nibName: nil, bundle: nil)
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    convenience init(savedRoom: SavedRoom) {
+        self.init(savedRoom: savedRoom, storage: .shared)
     }
 
-    // MARK: - Lifecycle
+    required init?(coder: NSCoder) { fatalError("Use init(savedRoom:)") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setupUI()
-        loadRoomData()
-    }
+        title = room.name
+        view.backgroundColor = .systemGroupedBackground
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
+        navigationItem.leftBarButtonItem?.accessibilityIdentifier = "viewer.close"
+        let menu = exportMenu()
+        let share = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), menu: menu)
+        share.isEnabled = !menu.children.isEmpty
+        share.accessibilityLabel = L10n.Viewer.export.localized
+        share.accessibilityIdentifier = "viewer.export"
+        navigationItem.rightBarButtonItem = share
 
-    // MARK: - Setup
+        if geometry != nil || previewURL != nil { modes.append(.plan) }
+        if hasModel { modes.append(.model) }
+        if !photoURLs.isEmpty { modes.append(.photos) }
+        if geometry != nil && !samples.isEmpty { modes.append(.wifi) }
+        for (index, mode) in modes.enumerated() {
+            selector.insertSegment(withTitle: mode.title, at: index, animated: false)
+        }
+        selector.isHidden = modes.count < 2
+        selector.accessibilityIdentifier = "viewer.modes"
+        selector.selectedSegmentIndex = isExample ? modes.firstIndex(of: .model) ?? 0 : 0
+        selector.addTarget(self, action: #selector(switchMode), for: .valueChanged)
 
-    private func setupUI() {
-        title = savedRoom.name
-        view.backgroundColor = .systemBackground
-
-        // Navigation buttons
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .done,
-            target: self,
-            action: #selector(dismissView)
-        )
-
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .action,
-            target: self,
-            action: #selector(shareRoom)
-        )
-
-        // Segmented control
-        segmentedControl.selectedSegmentIndex = 0
-        segmentedControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
-        segmentedControl.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(segmentedControl)
-
-        // Container view
-        containerView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(containerView)
-
+        canvas.backgroundColor = .secondarySystemGroupedBackground
+        canvas.layer.cornerCurve = .continuous
+        canvas.layer.cornerRadius = 24
+        canvas.clipsToBounds = true
+        canvas.setContentHuggingPriority(.defaultLow, for: .vertical)
+        hint.font = .preferredFont(forTextStyle: .footnote)
+        hint.adjustsFontForContentSizeCategory = true
+        hint.textAlignment = .center
+        hint.numberOfLines = 0
+        hint.textColor = .secondaryLabel
+        configureSummary()
+        let stack = UIStackView(arrangedSubviews: [selector, canvas, hint, summary])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            segmentedControl.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            segmentedControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            segmentedControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-
-            containerView.topAnchor.constraint(equalTo: segmentedControl.bottomAnchor, constant: 8),
-            containerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            containerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            containerView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            stack.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
+            canvas.heightAnchor.constraint(greaterThanOrEqualToConstant: 96)
         ])
+        switchMode()
     }
 
-    private func loadRoomData() {
-        // Load WiFi samples if available
-        self.wifiSamples = RoomStorageManager.shared.loadWiFiSamples(for: savedRoom)
-
-        // Load floor plan image
-        self.floorPlanImage = RoomStorageManager.shared.getFloorPlanImage(for: savedRoom)
-
-        // Show floor plan by default
-        showFloorPlan()
-    }
-
-    // MARK: - Mode Switching
-
-    @objc private func modeChanged() {
-        // Remove current view
-        children.forEach { $0.removeFromParent(); $0.view.removeFromSuperview() }
-
-        switch segmentedControl.selectedSegmentIndex {
-        case 0:
-            currentMode = .floorPlan
-            showFloorPlan()
-        case 1:
-            currentMode = .model3D
-            show3DModel()
-        case 2:
-            currentMode = .photos
-            showPhotos()
-        case 3:
-            currentMode = .wifiHeatmap
-            showWiFiHeatmap()
-        default:
-            break
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let compact = traitCollection.verticalSizeClass == .compact || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        hint.isHidden = compact || hint.text == nil
+        summary.isHidden = compact
+        if compact && navigationItem.rightBarButtonItems?.count == 1, let export = navigationItem.rightBarButtonItem {
+            let details = UIBarButtonItem(image: UIImage(systemName: "info.circle"), style: .plain, target: self, action: #selector(showDetails))
+            details.accessibilityLabel = L10n.Viewer.title.localized
+            navigationItem.rightBarButtonItems = [export, details]
+        } else if !compact, let items = navigationItem.rightBarButtonItems, items.count > 1 {
+            navigationItem.rightBarButtonItems = [items[0]]
         }
     }
 
-    private func showFloorPlan() {
-        guard let image = floorPlanImage else {
-            showMessage(L10n.Viewer.noFloorPlan.localized)
+    private func configureSummary() {
+        var config = UIButton.Configuration.tinted()
+        config.baseBackgroundColor = .systemBlue
+        config.baseForegroundColor = .label
+        config.imageColorTransformer = UIConfigurationColorTransformer { _ in .systemBlue }
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = UIFont.preferredFont(forTextStyle: .headline)
+            return attributes
+        }
+        config.titlePadding = 3
+        config.cornerStyle = .large
+        config.contentInsets = .init(top: 15, leading: 18, bottom: 15, trailing: 18)
+        let values = [room.floorArea > 0 ? L10n.SavedRooms.area.localized(room.floorArea) : "", room.dimensionsSummary]
+        let dimensions = values.filter { !$0.isEmpty }.joined(separator: "   ·   ")
+        config.title = dimensions.isEmpty ? L10n.Viewer.title.localized : dimensions
+        config.subtitle = dimensions.isEmpty ? nil : L10n.Viewer.title.localized
+        config.image = UIImage(systemName: "info.circle")
+        config.imagePlacement = .trailing
+        config.imagePadding = 12
+        config.titleAlignment = .leading
+        summary.configuration = config
+        summary.contentHorizontalAlignment = .fill
+        summary.accessibilityIdentifier = "viewer.details"
+        summary.addTarget(self, action: #selector(showDetails), for: .touchUpInside)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if canvas.bounds.size != lastCanvasSize {
+            lastCanvasSize = canvas.bounds.size
+            fitCamera()
+        }
+    }
+
+    private func fitCamera() {
+        guard let camera = modelView?.pointOfView?.camera else { return }
+        camera.projectionDirection = canvas.bounds.width > canvas.bounds.height ? .vertical : .horizontal
+        camera.orthographicScale = Double(modelSpan) * 0.53
+    }
+
+    @objc private func resetCamera() {
+        guard let modelView else { return }
+        modelView.defaultCameraController.stopInertia()
+        modelView.defaultCameraController.target = modelCenter
+        modelView.pointOfView?.simdTransform = modelStart
+        fitCamera()
+    }
+
+    @objc private func showDetails() {
+        let details = UIHostingController(rootView: RoomDetails(room: room, isExample: isExample))
+        details.sheetPresentationController?.detents = [.medium(), .large()]
+        details.sheetPresentationController?.prefersGrabberVisible = true
+        present(details, animated: true)
+    }
+
+    @objc private func close() {
+        dismiss(animated: true) {
+            if self.isExample { try? self.storage.deleteRoom(self.room) }
+        }
+    }
+
+    @objc private func switchMode() {
+        // Keep the scene and camera while switching tabs. Only one mode is visible.
+        modelView?.defaultCameraController.stopInertia()
+        canvas.subviews.forEach { $0.removeFromSuperview() }
+        hint.text = nil
+        defer { view.setNeedsLayout() }
+        guard modes.indices.contains(selector.selectedSegmentIndex) else {
+            showUnavailable(L10n.Scan.Error.noData.localized)
             return
         }
-
-        // Create an interactive image view with pinch/pan gestures
-        let scrollView = UIScrollView(frame: containerView.bounds)
-        scrollView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        scrollView.minimumZoomScale = 0.5
-        scrollView.maximumZoomScale = 4.0
-        scrollView.delegate = self
-        scrollView.showsVerticalScrollIndicator = true
-        scrollView.showsHorizontalScrollIndicator = true
-
-        let imageView = UIImageView(image: image)
-        imageView.contentMode = .scaleAspectFit
-        imageView.frame = scrollView.bounds
-        imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        imageView.tag = 100 // Tag for zoom reference
-
-        scrollView.addSubview(imageView)
-        containerView.addSubview(scrollView)
-
-        // Add pinch gesture hint
-        let hintLabel = UILabel()
-        hintLabel.text = L10n.Viewer.floorPlanHint.localized
-        hintLabel.font = .systemFont(ofSize: 12)
-        hintLabel.textColor = .secondaryLabel
-        hintLabel.textAlignment = .center
-        hintLabel.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.8)
-        hintLabel.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(hintLabel)
-
-        NSLayoutConstraint.activate([
-            hintLabel.bottomAnchor.constraint(equalTo: scrollView.safeAreaLayoutGuide.bottomAnchor, constant: -16),
-            hintLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
-            hintLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -32)
-        ])
+        let mode = modes[selector.selectedSegmentIndex]
+        switch mode {
+        case .model:
+            showModel()
+        case .plan, .wifi:
+            showPlan(wifi: mode == .wifi)
+        case .photos:
+            showPhotos()
+        }
     }
 
-    private func show3DModel() {
+    private func place(_ content: UIView) {
+        content.frame = canvas.bounds
+        content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        canvas.addSubview(content)
+    }
 
-        let sceneView = SCNView(frame: containerView.bounds)
-        sceneView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        sceneView.backgroundColor = .systemBackground
-        sceneView.allowsCameraControl = true
-        sceneView.autoenablesDefaultLighting = true
-        sceneView.antialiasingMode = .multisampling4X
+    private func showUnavailable(_ message: String) {
+        let label = UILabel()
+        label.text = message
+        label.numberOfLines = 0
+        label.textAlignment = .center
+        label.textColor = .secondaryLabel
+        place(label)
+    }
 
-        // Create a scene from the room (convert USDZ)
-        let usdzURL = RoomStorageManager.shared.getUsdzURL(for: savedRoom)
-        if let scene = try? SCNScene(url: usdzURL, options: nil) {
-            sceneView.scene = scene
-
-            // Add a camera if none exists
-            if scene.rootNode.childNodes(passingTest: { node, _ in node.camera != nil }).isEmpty {
-                let cameraNode = SCNNode()
-                cameraNode.camera = SCNCamera()
-                cameraNode.position = SCNVector3(x: 0, y: 2, z: 5)
-                cameraNode.look(at: SCNVector3(x: 0, y: 0, z: 0))
-                scene.rootNode.addChildNode(cameraNode)
-            }
+    private func showPlan(wifi: Bool) {
+        if let geometry {
+            let plan = FloorPlanView()
+            plan.configure(with: geometry, wifiSamples: wifi ? samples : [])
+            plan.showWifiHeatmap = wifi
+            plan.isAccessibilityElement = true
+            plan.accessibilityIdentifier = "viewer.plan"
+            plan.accessibilityLabel = L10n.FloorPlan.title.localized
+            plan.accessibilityValue = room.summary
+            place(plan)
+            hint.text = wifi ? L10n.Viewer.wifiSamplesCount.localized(samples.count) : L10n.Viewer.floorPlanHint.localized
+        } else if let image = storage.getFloorPlanImage(for: room) {
+            let scroll = UIScrollView()
+            scroll.delegate = self
+            scroll.maximumZoomScale = 5
+            place(scroll)
+            let imageView = UIImageView(image: image)
+            imageView.frame = scroll.bounds
+            imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            imageView.contentMode = .scaleAspectFit
+            scroll.addSubview(imageView)
+            hint.text = L10n.Viewer.floorPlanHint.localized
+        } else {
+            showUnavailable(L10n.Viewer.noFloorPlan.localized)
         }
+    }
 
-        let vc = UIViewController()
-        vc.view = sceneView
-        addChild(vc)
-        containerView.addSubview(vc.view)
-        vc.didMove(toParent: self)
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        if modelView?.superview == nil { modelView = nil }
+    }
 
+    private func showModel() {
+        if let modelView {
+            presentModel(modelView)
+            return
+        }
+        guard let scene = try? SCNScene(url: modelURL, options: nil), !scene.rootNode.childNodes.isEmpty else {
+            showUnavailable(L10n.Viewer.no3DModel.localized)
+            return
+        }
+        let model = SCNView()
+        model.backgroundColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor(red: 0.1, green: 0.15, blue: 0.22, alpha: 1)
+                : UIColor(red: 0.89, green: 0.93, blue: 0.99, alpha: 1)
+        }
+        model.scene = scene
+        model.allowsCameraControl = true
+        model.antialiasingMode = .multisampling4X
+        model.isAccessibilityElement = true
+        model.accessibilityLabel = L10n.Viewer.Mode.model3D.localized
+        model.accessibilityIdentifier = "viewer.model"
+        let (minPoint, maxPoint) = scene.rootNode.boundingBox
+        let center = (SIMD3<Float>(minPoint) + SIMD3<Float>(maxPoint)) / 2
+        let span = max(simd_length(SIMD3<Float>(maxPoint) - SIMD3<Float>(minPoint)), 0.5)
+        let camera = SCNNode()
+        camera.camera = SCNCamera()
+        camera.camera?.zFar = Double(span * 15)
+        camera.camera?.automaticallyAdjustsZRange = true
+        camera.camera?.usesOrthographicProjection = true
+        modelSpan = span
+        let start = center + SIMD3<Float>(0.74, 0.65, 1) * span
+        camera.simdPosition = start
+        camera.simdLook(at: center)
+        scene.rootNode.addChildNode(camera)
+        model.pointOfView = camera
+        modelView = model
+        modelStart = camera.simdTransform
+        fitCamera()
+        modelCenter = SCNVector3(center)
+        model.defaultCameraController.target = modelCenter
+        model.defaultCameraController.interactionMode = .orbitTurntable
 
-        // Add instructions overlay
-        let instructionsLabel = UILabel()
-        instructionsLabel.text = L10n.Viewer.model3DHint.localized
-        instructionsLabel.font = .systemFont(ofSize: 12)
-        instructionsLabel.textColor = .secondaryLabel
-        instructionsLabel.textAlignment = .center
-        instructionsLabel.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.8)
-        instructionsLabel.translatesAutoresizingMaskIntoConstraints = false
-        sceneView.addSubview(instructionsLabel)
+        func light(_ type: SCNLight.LightType, intensity: CGFloat, position: SIMD3<Float>) {
+            let node = SCNNode()
+            node.light = SCNLight()
+            node.light?.type = type
+            node.light?.intensity = intensity
+            node.simdPosition = center + position * span
+            node.simdLook(at: center)
+            scene.rootNode.addChildNode(node)
+        }
+        light(.ambient, intensity: 490, position: [0, 1, 0])
+        light(.directional, intensity: 540, position: [0.7, 1.8, 0.9])
+        light(.directional, intensity: 190, position: [-1, 0.4, 0.5])
+        presentModel(model)
+    }
 
+    private func presentModel(_ model: SCNView) {
+        place(model)
+        hint.text = L10n.Viewer.model3DHint.localized
+        let reset = UIButton(type: .system)
+        var config = UIButton.Configuration.tinted()
+        config.image = UIImage(systemName: "viewfinder")
+        config.cornerStyle = .capsule
+        reset.configuration = config
+        reset.accessibilityLabel = "viewer.reset".localized
+        reset.accessibilityIdentifier = "viewer.reset"
+        reset.addTarget(self, action: #selector(resetCamera), for: .touchUpInside)
+        reset.translatesAutoresizingMaskIntoConstraints = false
+        canvas.addSubview(reset)
         NSLayoutConstraint.activate([
-            instructionsLabel.bottomAnchor.constraint(equalTo: sceneView.safeAreaLayoutGuide.bottomAnchor, constant: -16),
-            instructionsLabel.centerXAnchor.constraint(equalTo: sceneView.centerXAnchor),
-            instructionsLabel.widthAnchor.constraint(lessThanOrEqualTo: sceneView.widthAnchor, constant: -32)
+            reset.widthAnchor.constraint(equalToConstant: 44), reset.heightAnchor.constraint(equalToConstant: 44),
+            reset.trailingAnchor.constraint(equalTo: canvas.trailingAnchor, constant: -12),
+            reset.bottomAnchor.constraint(equalTo: canvas.bottomAnchor, constant: -12)
         ])
     }
 
     private func showPhotos() {
-        let photos = RoomStorageManager.shared.getPhotos(for: savedRoom)
-
-        if photos.isEmpty {
-            showMessage(L10n.Viewer.photosPlaceholder.localized)
-            return
+        let layout = UICollectionViewCompositionalLayout { _, environment in
+            let columns = max(2, Int(environment.container.effectiveContentSize.width / 155))
+            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .fractionalHeight(1)))
+            item.contentInsets = .init(top: 3, leading: 3, bottom: 3, trailing: 3)
+            let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .fractionalWidth(1 / CGFloat(columns)))
+            return NSCollectionLayoutSection(group: .horizontal(layoutSize: size, repeatingSubitem: item, count: columns))
         }
-
-        // Create collection view for photos
-        let layout = UICollectionViewFlowLayout()
-        layout.scrollDirection = .vertical
-        layout.minimumInteritemSpacing = 8
-        layout.minimumLineSpacing = 8
-        layout.sectionInset = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
-
-        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
-        collectionView.backgroundColor = .systemBackground
-        collectionView.delegate = self
-        collectionView.dataSource = self
-        collectionView.register(PhotoCell.self, forCellWithReuseIdentifier: "PhotoCell")
-        collectionView.translatesAutoresizingMaskIntoConstraints = false
-
-        // Store photos for collection view
-        objc_setAssociatedObject(collectionView, photosAssociatedKey, photos, .OBJC_ASSOCIATION_RETAIN)
-
-        let vc = UIViewController()
-        vc.view.backgroundColor = .systemBackground
-        vc.view.addSubview(collectionView)
-
-        NSLayoutConstraint.activate([
-            collectionView.topAnchor.constraint(equalTo: vc.view.topAnchor),
-            collectionView.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor),
-            collectionView.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor),
-            collectionView.bottomAnchor.constraint(equalTo: vc.view.bottomAnchor)
-        ])
-
-        addChild(vc)
-        containerView.addSubview(vc.view)
-        vc.view.frame = containerView.bounds
-        vc.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        vc.didMove(toParent: self)
+        let photos = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        photos.backgroundColor = .clear
+        photos.delegate = self
+        photos.dataSource = self
+        photos.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "photo")
+        place(photos)
     }
 
-    private func showWiFiHeatmap() {
-        if wifiSamples.isEmpty {
-            showMessage(L10n.Viewer.noWifiData.localized)
-            return
+    // MARK: - Share
+
+    private func exportMenu() -> UIMenu {
+        var groups: [UIMenu] = []
+        func action(_ title: String, _ icon: String, _ make: @escaping (RoomStorageManager, SavedRoom) throws -> URL) -> UIAction {
+            UIAction(title: title.localized, image: UIImage(systemName: icon)) { [weak self] _ in
+                guard let self else { return }
+                do {
+                    let url = try make(self.storage, self.room)
+                    let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                    share.popoverPresentationController?.barButtonItem = self.navigationItem.rightBarButtonItem
+                    if url != self.modelURL && url != self.previewURL {
+                        share.completionWithItemsHandler = { _, _, _, _ in
+                            try? FileManager.default.removeItem(at: url)
+                        }
+                    }
+                    self.present(share, animated: true)
+                } catch {
+                    let alert = UIAlertController(title: L10n.Export.error.localized, message: error.localizedDescription, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
+                    self.present(alert, animated: true)
+                }
+            }
         }
-
-        // Load floor plan data to display WiFi heatmap
-        guard let floorPlanData = RoomStorageManager.shared.loadFloorPlanData(for: savedRoom) else {
-            showMessage(L10n.Viewer.noFloorPlan.localized)
-            return
+        if hasModel {
+            groups.append(UIMenu(options: .displayInline, children: [
+                action(L10n.Export.usdz, "cube") { $0.getUsdzURL(for: $1) },
+                action(L10n.Export.obj, "cube.transparent") { try $0.exportToOBJ(for: $1) },
+                action(L10n.Export.stl, "printer") { try $0.exportToSTL(for: $1) }
+            ]))
         }
-
-        // Create FloorPlanView with WiFi samples
-        let floorPlanView = FloorPlanView(frame: containerView.bounds)
-        floorPlanView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        floorPlanView.configure(with: floorPlanData, wifiSamples: wifiSamples)
-        floorPlanView.showWifiHeatmap = true
-        floorPlanView.backgroundColor = .systemBackground
-
-        // Wrap in scroll view for zooming
-        let scrollView = UIScrollView(frame: containerView.bounds)
-        scrollView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        scrollView.minimumZoomScale = 0.5
-        scrollView.maximumZoomScale = 4.0
-        scrollView.delegate = self
-        scrollView.showsVerticalScrollIndicator = true
-        scrollView.showsHorizontalScrollIndicator = true
-
-        floorPlanView.tag = 100 // Tag for zoom reference
-        scrollView.addSubview(floorPlanView)
-        containerView.addSubview(scrollView)
-
-        // Add hint label
-        let hintLabel = UILabel()
-        hintLabel.text = L10n.Viewer.wifiSamplesCount.localized(wifiSamples.count)
-        hintLabel.font = .systemFont(ofSize: 12)
-        hintLabel.textColor = .secondaryLabel
-        hintLabel.textAlignment = .center
-        hintLabel.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.8)
-        hintLabel.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(hintLabel)
-
-        NSLayoutConstraint.activate([
-            hintLabel.bottomAnchor.constraint(equalTo: scrollView.safeAreaLayoutGuide.bottomAnchor, constant: -16),
-            hintLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
-            hintLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -32)
-        ])
-    }
-
-    private func showMessage(_ message: String) {
-        let label = UILabel()
-        label.text = message
-        label.textAlignment = .center
-        label.textColor = .secondaryLabel
-        label.numberOfLines = 0
-        label.frame = containerView.bounds
-        label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-
-        let vc = UIViewController()
-        vc.view.backgroundColor = .systemBackground
-        vc.view.addSubview(label)
-
-        addChild(vc)
-        containerView.addSubview(vc.view)
-        vc.view.frame = containerView.bounds
-        vc.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        vc.didMove(toParent: self)
-    }
-
-    // MARK: - Actions
-
-    @objc private func dismissView() {
-        dismiss(animated: true)
-    }
-
-    @objc private func shareRoom() {
-        let alert = UIAlertController(
-            title: L10n.Export.title.localized,
-            message: L10n.Export.chooseExport.localized,
-            preferredStyle: .actionSheet
-        )
-
-        alert.addAction(UIAlertAction(title: L10n.Export.usdz.localized, style: .default) { [weak self] _ in
-            self?.shareUSDZ()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Export.obj.localized, style: .default) { [weak self] _ in
-            self?.shareOBJ()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Export.stl.localized, style: .default) { [weak self] _ in
-            self?.shareSTL()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Export.dxf.localized, style: .default) { [weak self] _ in
-            self?.shareFloorPlanDXF()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Export.svg.localized, style: .default) { [weak self] _ in
-            self?.shareFloorPlanSVG()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Export.png.localized, style: .default) { [weak self] _ in
-            self?.shareFloorPlanPNG()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Export.ifc.localized, style: .default) { [weak self] _ in
-            self?.shareIFC()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Export.complete.localized, style: .default) { [weak self] _ in
-            self?.shareCompleteRoom()
-        })
-
-        alert.addAction(UIAlertAction(title: L10n.Common.cancel.localized, style: .cancel))
-
-        if let popover = alert.popoverPresentationController {
-            popover.barButtonItem = navigationItem.rightBarButtonItem
+        var plans: [UIAction] = []
+        if let geometry, FloorPlanExporter.isExportable(geometry) {
+            plans.append(action(L10n.Export.svg, "pencil.and.outline") { try $0.exportToSVG(for: $1) })
+            plans.append(action(L10n.Export.dxf, "ruler") { try $0.exportToDXF(for: $1) })
+            plans.append(action(L10n.Export.ifc, "building.2") { try $0.exportToIFC(for: $1) })
         }
-
-        present(alert, animated: true)
-    }
-
-    private func shareUSDZ() {
-        let url = RoomStorageManager.shared.getUsdzURL(for: savedRoom)
-        let activityVC = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        activityVC.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
-        present(activityVC, animated: true)
-    }
-
-    private func shareOBJ() {
-        // TODO: Implementation for sharing OBJ format
-        showMessage(L10n.Export.error.localized)
-    }
-
-    private func shareSTL() {
-        // TODO: Implementation for sharing STL format
-        showMessage(L10n.Export.error.localized)
-    }
-
-    private func shareFloorPlanDXF() {
-        // TODO: Implementation for sharing floor plan DXF
-        showMessage(L10n.Export.error.localized)
-    }
-
-    private func shareFloorPlanSVG() {
-        // TODO: Implementation for sharing floor plan SVG
-        showMessage(L10n.Export.error.localized)
-    }
-
-    private func shareFloorPlanPNG() {
-        // TODO: Implementation for sharing floor plan PNG
-        guard let image = floorPlanImage else {
-            showMessage(L10n.Viewer.noFloorPlan.localized)
-            return
+        if let previewURL {
+            plans.append(action(L10n.Export.png, "photo") { _, _ in previewURL })
         }
-        let activityVC = UIActivityViewController(activityItems: [image], applicationActivities: nil)
-        activityVC.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
-        present(activityVC, animated: true)
-    }
-
-    private func shareIFC() {
-        do {
-            let ifcURL = try RoomStorageManager.shared.exportToIFC(for: savedRoom)
-            let activityVC = UIActivityViewController(activityItems: [ifcURL], applicationActivities: nil)
-            activityVC.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
-            present(activityVC, animated: true)
-        } catch {
-            showMessage(L10n.Export.error.localized)
-            print("IFC export failed: \(error)")
+        if !plans.isEmpty { groups.append(UIMenu(options: .displayInline, children: plans)) }
+        if hasModel {
+            groups.append(UIMenu(options: .displayInline, children: [
+                action(L10n.Export.complete, "folder") { try $0.exportRoomAsZIP(for: $1) }
+            ]))
         }
-    }
-
-    private func shareCompleteRoom() {
-        do {
-            let exportURL = try RoomStorageManager.shared.exportRoomAsZIP(for: savedRoom)
-            let activityVC = UIActivityViewController(activityItems: [exportURL], applicationActivities: nil)
-            activityVC.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
-            present(activityVC, animated: true)
-        } catch {
-            showMessage(L10n.Export.error.localized)
-            print("Complete export failed: \(error)")
-        }
+        return UIMenu(children: groups)
     }
 }
 
-// MARK: - UICollectionViewDelegate & DataSource
-
-private let photosAssociatedKey = UnsafeRawPointer(bitPattern: "photosKey".hashValue)!
-
-extension RoomViewerViewController: UICollectionViewDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+extension RoomViewerViewController: UICollectionViewDataSource, UICollectionViewDelegate, QLPreviewControllerDataSource {
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        scrollView.subviews.first(where: { $0 is UIImageView })
+    }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        guard let photos = objc_getAssociatedObject(collectionView, photosAssociatedKey) as? [UIImage] else {
-            return 0
-        }
-        return photos.count
+        photoURLs.count
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "PhotoCell", for: indexPath) as! PhotoCell
-
-        if let photos = objc_getAssociatedObject(collectionView, photosAssociatedKey) as? [UIImage] {
-            cell.configure(with: photos[indexPath.item])
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "photo", for: indexPath)
+        var background = UIBackgroundConfiguration.clear()
+        background.cornerRadius = 12
+        if let image = CGImageSourceCreateWithURL(photoURLs[indexPath.item] as CFURL, nil) {
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceCreateThumbnailWithTransform: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: 512]
+            if let thumbnail = CGImageSourceCreateThumbnailAtIndex(image, 0, options as CFDictionary) {
+                background.image = UIImage(cgImage: thumbnail)
+                background.imageContentMode = .scaleAspectFill
+            }
         }
-
+        cell.backgroundConfiguration = background
+        cell.isAccessibilityElement = true
+        cell.accessibilityTraits = [.button, .image]
+        cell.accessibilityLabel = "\(L10n.Viewer.photos.localized) \(indexPath.item + 1) / \(photoURLs.count)"
         return cell
     }
 
-    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-        let padding: CGFloat = 8
-        let columns: CGFloat = 2
-        let totalPadding = padding * (columns + 1)
-        let itemWidth = (collectionView.bounds.width - totalPadding) / columns
-        return CGSize(width: itemWidth, height: itemWidth)
-    }
-
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        guard let photos = objc_getAssociatedObject(collectionView, photosAssociatedKey) as? [UIImage] else {
-            return
-        }
+        let preview = QLPreviewController()
+        preview.dataSource = self
+        preview.currentPreviewItemIndex = indexPath.item
+        present(preview, animated: true)
+    }
 
-        // Show full-screen image viewer
-        let fullScreenVC = PhotoViewerViewController(images: photos, startingIndex: indexPath.item)
-        fullScreenVC.modalPresentationStyle = .overFullScreen
-        present(fullScreenVC, animated: true)
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { photoURLs.count }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        photoURLs[index] as NSURL
     }
 }
 
-// MARK: - PhotoCell
+private struct RoomDetails: View {
+    let room: SavedRoom
+    let isExample: Bool
+    @Environment(\.dismiss) private var dismiss
 
-private class PhotoCell: UICollectionViewCell {
-    private let imageView = UIImageView()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        setupUI()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupUI() {
-        imageView.contentMode = .scaleAspectFill
-        imageView.clipsToBounds = true
-        imageView.layer.cornerRadius = 8
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(imageView)
-
-        NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            imageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
-        ])
-    }
-
-    func configure(with image: UIImage) {
-        imageView.image = image
-    }
-}
-
-// MARK: - PhotoViewerViewController
-
-private class PhotoViewerViewController: UIViewController {
-    private let images: [UIImage]
-    private var currentIndex: Int
-    private let scrollView = UIScrollView()
-    private let imageView = UIImageView()
-    private let closeButton = UIButton(type: .system)
-    private let pageLabel = UILabel()
-
-    init(images: [UIImage], startingIndex: Int) {
-        self.images = images
-        self.currentIndex = startingIndex
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        setupUI()
-        showImage(at: currentIndex)
-    }
-
-    private func setupUI() {
-        view.backgroundColor = .black
-
-        // Scroll view for zooming
-        scrollView.delegate = self
-        scrollView.minimumZoomScale = 1.0
-        scrollView.maximumZoomScale = 4.0
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(scrollView)
-
-        // Image view
-        imageView.contentMode = .scaleAspectFit
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(imageView)
-
-        // Close button
-        closeButton.setTitle("✕", for: .normal)
-        closeButton.setTitleColor(.white, for: .normal)
-        closeButton.titleLabel?.font = .systemFont(ofSize: 24, weight: .medium)
-        closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        closeButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(closeButton)
-
-        // Page label
-        pageLabel.textColor = .white
-        pageLabel.textAlignment = .center
-        pageLabel.font = .systemFont(ofSize: 14)
-        pageLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(pageLabel)
-
-        NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
-            imageView.topAnchor.constraint(equalTo: scrollView.topAnchor),
-            imageView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
-            imageView.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
-            imageView.heightAnchor.constraint(equalTo: scrollView.heightAnchor),
-
-            closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
-            closeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            closeButton.widthAnchor.constraint(equalToConstant: 44),
-            closeButton.heightAnchor.constraint(equalToConstant: 44),
-
-            pageLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
-            pageLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor)
-        ])
-
-        // Add swipe gestures
-        let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipe(_:)))
-        swipeLeft.direction = .left
-        view.addGestureRecognizer(swipeLeft)
-
-        let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipe(_:)))
-        swipeRight.direction = .right
-        view.addGestureRecognizer(swipeRight)
-    }
-
-    private func showImage(at index: Int) {
-        guard index >= 0, index < images.count else { return }
-        currentIndex = index
-        imageView.image = images[index]
-        pageLabel.text = "\(index + 1) / \(images.count)"
-        scrollView.zoomScale = 1.0
-    }
-
-    @objc private func closeTapped() {
-        dismiss(animated: true)
-    }
-
-    @objc private func handleSwipe(_ gesture: UISwipeGestureRecognizer) {
-        if gesture.direction == .left {
-            if currentIndex < images.count - 1 {
-                showImage(at: currentIndex + 1)
+    var body: some View {
+        NavigationStack {
+            List {
+                if !isExample {
+                    LabeledContent(L10n.Viewer.Info.date.localized, value: room.formattedDate)
+                }
+                if let notes = room.notes, !notes.isEmpty { Text(notes) }
+                Section {
+                    if room.floorArea > 0 { LabeledContent(L10n.Viewer.Info.area.localized, value: L10n.SavedRooms.area.localized(room.floorArea)) }
+                    if !room.dimensionsSummary.isEmpty { LabeledContent(L10n.Viewer.Info.dimensions.localized, value: room.dimensionsSummary) }
+                    if room.roomHeight > 0 { LabeledContent(L10n.Stats.height.localized, value: Measurement(value: Double(room.roomHeight), unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2))))) }
+                }
+                Section {
+                    LabeledContent(L10n.Viewer.Info.walls.localized, value: room.wallCount.formatted())
+                    LabeledContent(L10n.Viewer.Info.doors.localized, value: room.doorCount.formatted())
+                    LabeledContent(L10n.Viewer.Info.windows.localized, value: room.windowCount.formatted())
+                    LabeledContent(L10n.Viewer.Info.objects.localized, value: room.objectCount.formatted())
+                }
             }
-        } else if gesture.direction == .right {
-            if currentIndex > 0 {
-                showImage(at: currentIndex - 1)
+            .navigationTitle(room.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.Common.done.localized) { dismiss() }.accessibilityIdentifier("details.close")
+                }
             }
         }
-    }
-}
-
-extension PhotoViewerViewController: UIScrollViewDelegate {
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
-        return imageView
-    }
-}
-
-// MARK: - UIScrollViewDelegate
-
-extension RoomViewerViewController: UIScrollViewDelegate {
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
-        return scrollView.viewWithTag(100) // The imageView
     }
 }

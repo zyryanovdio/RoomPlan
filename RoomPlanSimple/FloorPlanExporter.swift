@@ -33,571 +33,223 @@ final class FloorPlanExporter {
         }
     }
 
+    static func isExportable(_ data: FloorPlanData) -> Bool {
+        data.hasUsableGeometry
+    }
+
+    private static func singleLine(_ text: String) -> String {
+        let invalid = CharacterSet.controlCharacters.union(.newlines).union(CharacterSet(charactersIn: "\u{fffe}\u{ffff}"))
+        return text.components(separatedBy: invalid).joined(separator: " ")
+    }
+
+    private static func xmlText(_ text: String) -> String {
+        singleLine(text)
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
     // MARK: - SVG Export
 
-    /// Export floor plan data to SVG format
-    static func exportToSVG(data: FloorPlanData, wifiSamples: [WiFiSample] = [], includeDimensions: Bool = true) -> String {
+    static func exportToSVG(
+        data: FloorPlanData, wifiSamples: [WiFiSample] = [],
+        includeDimensions: Bool = true, includeLabels: Bool = true
+    ) -> String {
+        guard isExportable(data) else { return "" }
+        let bounds = data.boundingBox
+        let scale: CGFloat = 100 // pixels per meter
         let padding: CGFloat = 50
-        let scale: CGFloat = 100  // 1 meter = 100 pixels
+        let width = bounds.width * scale
+        let height = bounds.height * scale
+        let canvasWidth = ceil(width + 2 * padding)
+        let canvasHeight = ceil(height + 2 * padding)
 
-        let width = data.boundingBox.width * scale + padding * 2
-        let height = data.boundingBox.height * scale + padding * 2
+        func tx(_ x: CGFloat) -> CGFloat { (x - bounds.minX) * scale }
+        func ty(_ y: CGFloat) -> CGFloat { (y - bounds.minY) * scale }
 
         var svg = """
         <?xml version="1.0" encoding="UTF-8"?>
-        <svg xmlns="http://www.w3.org/2000/svg"
-             width="\(Int(width))" height="\(Int(height))"
-             viewBox="0 0 \(Int(width)) \(Int(height))">
-        <title>Floor Plan</title>
+        <svg xmlns="http://www.w3.org/2000/svg" width="\(canvasWidth)" height="\(canvasHeight)"
+             viewBox="0 0 \(canvasWidth) \(canvasHeight)">
+        <title>\(xmlText(L10n.FloorPlan.title.localized))</title>
         <style>
-            .wall { fill: none; stroke: #333333; stroke-width: 8; }
-            .door { fill: none; stroke: #8B4513; stroke-width: 4; }
-            .window { fill: #87CEEB; stroke: #4169E1; stroke-width: 2; fill-opacity: 0.5; }
-            .opening { fill: none; stroke: #999999; stroke-width: 2; stroke-dasharray: 5,5; }
-            .object { fill: #E0E0E0; stroke: #666666; stroke-width: 1; }
-            .dimension { font-family: Arial, sans-serif; font-size: 12px; fill: #666666; }
-            .label { font-family: Arial, sans-serif; font-size: 10px; fill: #333333; text-anchor: middle; }
+            .wall { fill: #1a2e47; stroke: #1a2e47; stroke-width: 5; }
+            .door { fill: none; stroke: #006ccc; stroke-width: 4; }
+            .window { fill: #cce8ff; stroke: #0085db; stroke-width: 4; }
+            .opening { fill: none; stroke: #909fb0; stroke-width: 3; stroke-dasharray: 5 5; }
+            .object { fill: #e7eff8; stroke: #72849a; stroke-width: 1; }
+            text { font: 12px sans-serif; fill: #1a2e47; text-anchor: middle; }
+            .dimension { stroke: #72849a; stroke-width: 1; }
         </style>
         <g transform="translate(\(padding), \(padding))">
 
         """
 
-        // Helper to transform coordinates
-        func tx(_ x: CGFloat) -> CGFloat {
-            return (x - data.boundingBox.minX) * scale
-        }
-        func ty(_ y: CGFloat) -> CGFloat {
-            return (y - data.boundingBox.minY) * scale
-        }
-
-        // Draw elements by type
-        let walls = data.elements.filter { if case .wall = $0.type { return true } else { return false } }
-        let doors = data.elements.filter { if case .door = $0.type { return true } else { return false } }
-        let windows = data.elements.filter { if case .window = $0.type { return true } else { return false } }
-        let openings = data.elements.filter { if case .opening = $0.type { return true } else { return false } }
-        let objects = data.elements.filter { if case .object = $0.type { return true } else { return false } }
-
-        // Walls
-        for wall in walls {
-            let x = tx(wall.rect.minX)
-            let y = ty(wall.rect.minY)
-            let w = wall.rect.width * scale
-            let h = wall.rect.height * scale
-            let cx = x + w / 2
-            let cy = y + h / 2
-            let rotation = wall.rotation * 180 / .pi
-
-            svg += """
-                <rect class="wall" x="\(x)" y="\(y)" width="\(w)" height="\(h)"
-                      transform="rotate(\(rotation), \(cx), \(cy))"/>
-
-            """
-        }
-
-        // Doors (draw as arc)
-        for door in doors {
-            let x = tx(door.rect.minX)
-            let y = ty(door.rect.minY)
-            let w = door.rect.width * scale
-            let h = door.rect.height * scale
-
-            svg += """
-                <rect class="door" x="\(x)" y="\(y)" width="\(w)" height="\(h)"/>
-
-            """
-        }
-
-        // Windows
-        for window in windows {
-            let x = tx(window.rect.minX)
-            let y = ty(window.rect.minY)
-            let w = window.rect.width * scale
-            let h = window.rect.height * scale
-
-            svg += """
-                <rect class="window" x="\(x)" y="\(y)" width="\(w)" height="\(h)"/>
-
-            """
-        }
-
-        // Openings
-        for opening in openings {
-            let x = tx(opening.rect.minX)
-            let y = ty(opening.rect.minY)
-            let w = opening.rect.width * scale
-            let h = opening.rect.height * scale
-
-            svg += """
-                <rect class="opening" x="\(x)" y="\(y)" width="\(w)" height="\(h)"/>
-
-            """
-        }
-
-        // Objects with labels
-        for object in objects {
-            let x = tx(object.rect.minX)
-            let y = ty(object.rect.minY)
-            let w = object.rect.width * scale
-            let h = object.rect.height * scale
-
-            svg += """
-                <rect class="object" x="\(x)" y="\(y)" width="\(w)" height="\(h)"/>
-
-            """
-            if let label = object.label {
-                svg += """
-                    <text class="label" x="\(x + w/2)" y="\(y + h/2 + 4)">\(label)</text>
-
-                """
+        for element in data.elements {
+            let points = element.planCorners
+            let kind = element.layer.svgClass
+            if element.rect.isEmpty {
+                // SVG ignores zero-height rectangles. A RoomPlan surface represents
+                // a plane, so encode its two distinct corners as a line.
+                let a = points[0]
+                let b = points[2]
+                svg += #"<line class="\#(kind)" x1="\#(tx(a.x))" y1="\#(ty(a.y))" x2="\#(tx(b.x))" y2="\#(ty(b.y))"/>"# + "\n"
+            } else {
+                let vertices = points.map { "\(tx($0.x)),\(ty($0.y))" }.joined(separator: " ")
+                svg += #"<polygon class="\#(kind)" points="\#(vertices)"/>"# + "\n"
+            }
+            if includeLabels, case .object = element.type, let label = element.label {
+                let cx = tx(element.rect.midX)
+                let cy = ty(element.rect.midY)
+                svg += #"<text class="label" x="\#(cx)" y="\#(cy + 4)">\#(xmlText(label))</text>"# + "\n"
             }
         }
 
-        // Dimensions
-        if includeDimensions {
-            let roomWidth = String(format: "%.2fm", data.roomDimensions.width)
-            let roomDepth = String(format: "%.2fm", data.roomDimensions.depth)
-
-            // Bottom dimension (width)
-            let bottomY = data.boundingBox.height * scale + 30
+        if includeDimensions, data.roomDimensions.width > 0, data.roomDimensions.depth > 0 {
+            let roomWidth = String(format: "%.2f m", data.roomDimensions.width)
+            let roomDepth = String(format: "%.2f m", data.roomDimensions.depth)
             svg += """
-                <line x1="0" y1="\(bottomY)" x2="\(data.boundingBox.width * scale)" y2="\(bottomY)"
-                      stroke="#666" stroke-width="1" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-                <text class="dimension" x="\(data.boundingBox.width * scale / 2)" y="\(bottomY + 15)" text-anchor="middle">\(roomWidth)</text>
-
-            """
-
-            // Right dimension (depth)
-            let rightX = data.boundingBox.width * scale + 30
-            svg += """
-                <line x1="\(rightX)" y1="0" x2="\(rightX)" y2="\(data.boundingBox.height * scale)"
-                      stroke="#666" stroke-width="1"/>
-                <text class="dimension" x="\(rightX + 10)" y="\(data.boundingBox.height * scale / 2)"
-                      transform="rotate(90, \(rightX + 10), \(data.boundingBox.height * scale / 2))">\(roomDepth)</text>
+            <line class="dimension" x1="0" y1="\(height + 22)" x2="\(width)" y2="\(height + 22)"/>
+            <text x="\(width / 2)" y="\(height + 40)">\(roomWidth)</text>
+            <line class="dimension" x1="\(width + 22)" y1="0" x2="\(width + 22)" y2="\(height)"/>
+            <text transform="translate(\(width + 40), \(height / 2)) rotate(-90)">\(roomDepth)</text>
 
             """
         }
 
-        // WiFi sample points
-        if !wifiSamples.isEmpty {
-            svg += """
-                <!-- WiFi Samples -->
-
-            """
-
-            for sample in wifiSamples {
-                let x = tx(CGFloat(sample.position.x))
-                let y = ty(CGFloat(sample.position.z)) // Use z for 2D floor plan
-                let signalStrength = sample.rssi
-
-                // Color based on signal strength (-30 to -90 dBm)
-                let normalizedSignal = (Double(signalStrength) + 90) / 60.0 // 0 (poor) to 1 (excellent)
-                let color: String
-                if normalizedSignal > 0.75 {
-                    color = "#00FF00" // Green (excellent)
-                } else if normalizedSignal > 0.5 {
-                    color = "#90EE90" // Light green (good)
-                } else if normalizedSignal > 0.25 {
-                    color = "#FFD700" // Gold (fair)
-                } else {
-                    color = "#FF6347" // Tomato (poor)
-                }
-
-                svg += """
-                    <circle cx="\(x)" cy="\(y)" r="3" fill="\(color)" stroke="#333" stroke-width="0.5" opacity="0.7"/>
-
-                """
-            }
+        for sample in wifiSamples where sample.position.x.isFinite && sample.position.z.isFinite {
+            let x = tx(CGFloat(sample.position.x))
+            let y = ty(CGFloat(sample.position.z))
+            let color = sample.signalQuality.color
+            let source = sample.isSimulated == true ? "simulated" : "unknown"
+            svg += #"<circle cx="\#(x)" cy="\#(y)" r="4" fill="\#(color)" data-source="\#(source)" stroke="gray" stroke-width="0.5" opacity="0.8"/>"# + "\n"
         }
 
-        svg += """
-        </g>
-        </svg>
-        """
-
-        return svg
+        return svg + "</g>\n</svg>\n"
     }
 
     // MARK: - DXF Export
 
-    /// Export floor plan data to DXF format (AutoCAD compatible)
-    static func exportToDXF(data: FloorPlanData, wifiSamples: [WiFiSample] = [], includeDimensions: Bool = true) -> String {
-        let scale: Float = 1.0  // 1 unit = 1 meter
+    fileprivate enum Layer: String, CaseIterable {
+        case base = "0", wall = "WALLS", door = "DOORS", window = "WINDOWS"
+        case opening = "OPENINGS", object = "OBJECTS", dimension = "DIMENSIONS"
+        case wifi = "WIFI", simulatedWiFi = "WIFI_SIMULATED"
 
-        var dxf = """
-        0
-        SECTION
-        2
-        HEADER
-        9
-        $ACADVER
-        1
-        AC1015
-        9
-        $INSUNITS
-        70
-        6
-        0
-        ENDSEC
-        0
-        SECTION
-        2
-        TABLES
-        0
-        TABLE
-        2
-        LAYER
-        70
-        5
-        0
-        LAYER
-        2
-        WALLS
-        70
-        0
-        62
-        7
-        6
-        CONTINUOUS
-        0
-        LAYER
-        2
-        DOORS
-        70
-        0
-        62
-        3
-        6
-        CONTINUOUS
-        0
-        LAYER
-        2
-        WINDOWS
-        70
-        0
-        62
-        5
-        6
-        CONTINUOUS
-        0
-        LAYER
-        2
-        OBJECTS
-        70
-        0
-        62
-        8
-        6
-        CONTINUOUS
-        0
-        LAYER
-        2
-        DIMENSIONS
-        70
-        0
-        62
-        1
-        6
-        CONTINUOUS
-        0
-        ENDTAB
-        0
-        ENDSEC
-        0
-        SECTION
-        2
-        ENTITIES
+        var svgClass: String { String(rawValue.lowercased().dropLast()) }
 
-        """
-
-        // Helper to offset coordinates from bounding box origin
-        func tx(_ x: CGFloat) -> Float {
-            return Float(x - data.boundingBox.minX) * scale
+        var color: Int {
+            switch self {
+            case .base, .wall, .wifi, .simulatedWiFi: return 7
+            case .door: return 3
+            case .window: return 5
+            case .opening, .object: return 8
+            case .dimension: return 1
+            }
         }
-        func ty(_ y: CGFloat) -> Float {
-            return Float(y - data.boundingBox.minY) * scale
+    }
+
+    static func exportToDXF(
+        data: FloorPlanData, wifiSamples: [WiFiSample] = [],
+        includeDimensions: Bool = true, includeLabels: Bool = true
+    ) -> String {
+        guard isExportable(data) else { return "" }
+        let bounds = data.boundingBox
+        // CAD uses a bottom-left origin, unlike UIKit and SVG.
+        func tx(_ x: CGFloat) -> CGFloat { x - bounds.minX }
+        func ty(_ y: CGFloat) -> CGFloat { bounds.maxY - y }
+
+        // DXF 2007 supports UTF-8 labels. Each group code/value pair occupies
+        // exactly two lines, including user-supplied strings.
+        var dxf = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1021\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n"
+        dxf += "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n100\nAcDbSymbolTable\n70\n\(Layer.allCases.count)\n"
+        for layer in Layer.allCases {
+            dxf += "0\nLAYER\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n"
+            dxf += "2\n\(layer.rawValue)\n70\n0\n62\n\(layer.color)\n6\nCONTINUOUS\n"
+        }
+        dxf += "0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
+
+        func entity(_ type: String, layer: Layer) {
+            dxf += "0\n\(type)\n100\nAcDbEntity\n8\n\(layer.rawValue)\n"
+        }
+        func text(_ label: String, layer: Layer, x: CGFloat, y: CGFloat, angle: Int = 0) {
+            entity("TEXT", layer: layer)
+            let height = layer == .dimension ? 0.2 : 0.15
+            dxf += "100\nAcDbText\n10\n\(x)\n20\n\(y)\n40\n\(height)\n1\n\(singleLine(label))\n"
+            dxf += "50\n\(angle)\n72\n1\n11\n\(x)\n21\n\(y)\n100\nAcDbText\n73\n2\n"
         }
 
-        // Draw walls as polylines (rectangles)
-        for wall in data.elements {
-            guard case .wall = wall.type else { continue }
-            let x1 = tx(wall.rect.minX)
-            let y1 = ty(wall.rect.minY)
-            let x2 = tx(wall.rect.maxX)
-            let y2 = ty(wall.rect.maxY)
-
-            dxf += """
-            0
-            LWPOLYLINE
-            8
-            WALLS
-            90
-            4
-            70
-            1
-            10
-            \(x1)
-            20
-            \(y1)
-            10
-            \(x2)
-            20
-            \(y1)
-            10
-            \(x2)
-            20
-            \(y2)
-            10
-            \(x1)
-            20
-            \(y2)
-
-            """
-        }
-
-        // Draw doors
-        for door in data.elements {
-            guard case .door = door.type else { continue }
-            let x1 = tx(door.rect.minX)
-            let y1 = ty(door.rect.minY)
-            let x2 = tx(door.rect.maxX)
-            let y2 = ty(door.rect.maxY)
-
-            dxf += """
-            0
-            LWPOLYLINE
-            8
-            DOORS
-            90
-            4
-            70
-            1
-            10
-            \(x1)
-            20
-            \(y1)
-            10
-            \(x2)
-            20
-            \(y1)
-            10
-            \(x2)
-            20
-            \(y2)
-            10
-            \(x1)
-            20
-            \(y2)
-
-            """
-        }
-
-        // Draw windows
-        for window in data.elements {
-            guard case .window = window.type else { continue }
-            let x1 = tx(window.rect.minX)
-            let y1 = ty(window.rect.minY)
-            let x2 = tx(window.rect.maxX)
-            let y2 = ty(window.rect.maxY)
-
-            dxf += """
-            0
-            LWPOLYLINE
-            8
-            WINDOWS
-            90
-            4
-            70
-            1
-            10
-            \(x1)
-            20
-            \(y1)
-            10
-            \(x2)
-            20
-            \(y1)
-            10
-            \(x2)
-            20
-            \(y2)
-            10
-            \(x1)
-            20
-            \(y2)
-
-            """
-        }
-
-        // Draw objects
-        for object in data.elements {
-            if case .object = object.type {
-                let x1 = tx(object.rect.minX)
-                let y1 = ty(object.rect.minY)
-                let x2 = tx(object.rect.maxX)
-                let y2 = ty(object.rect.maxY)
-
-                dxf += """
-                0
-                LWPOLYLINE
-                8
-                OBJECTS
-                90
-                4
-                70
-                1
-                10
-                \(x1)
-                20
-                \(y1)
-                10
-                \(x2)
-                20
-                \(y1)
-                10
-                \(x2)
-                20
-                \(y2)
-                10
-                \(x1)
-                20
-                \(y2)
-
-                """
-
-                // Add label as text
-                if let label = object.label {
-                    let cx = (x1 + x2) / 2
-                    let cy = (y1 + y2) / 2
-                    dxf += """
-                    0
-                    TEXT
-                    8
-                    OBJECTS
-                    10
-                    \(cx)
-                    20
-                    \(cy)
-                    40
-                    0.15
-                    1
-                    \(label)
-
-                    """
+        for element in data.elements {
+            let points = element.planCorners
+            if element.rect.isEmpty {
+                entity("LINE", layer: element.layer)
+                dxf += "100\nAcDbLine\n10\n\(tx(points[0].x))\n20\n\(ty(points[0].y))\n"
+                dxf += "11\n\(tx(points[2].x))\n21\n\(ty(points[2].y))\n"
+            } else {
+                entity("LWPOLYLINE", layer: element.layer)
+                dxf += "100\nAcDbPolyline\n90\n4\n70\n1\n"
+                for point in points {
+                    dxf += "10\n\(tx(point.x))\n20\n\(ty(point.y))\n"
                 }
+            }
+            if includeLabels, case .object = element.type, let label = element.label {
+                text(label, layer: .object, x: tx(element.rect.midX), y: ty(element.rect.midY))
             }
         }
 
-        // Add dimension text
-        if includeDimensions {
+        if includeDimensions, data.roomDimensions.width > 0, data.roomDimensions.depth > 0 {
             let roomWidth = String(format: "%.2f m", data.roomDimensions.width)
             let roomDepth = String(format: "%.2f m", data.roomDimensions.depth)
-            let totalWidth = Float(data.boundingBox.width) * scale
-            let totalHeight = Float(data.boundingBox.height) * scale
-
-            // Width dimension
-            dxf += """
-            0
-            TEXT
-            8
-            DIMENSIONS
-            10
-            \(totalWidth / 2)
-            20
-            \(-0.3)
-            40
-            0.2
-            1
-            \(roomWidth)
-
-            """
-
-            // Depth dimension
-            dxf += """
-            0
-            TEXT
-            8
-            DIMENSIONS
-            10
-            \(totalWidth + 0.3)
-            20
-            \(totalHeight / 2)
-            40
-            0.2
-            1
-            \(roomDepth)
-
-            """
+            text(roomWidth, layer: .dimension, x: bounds.width / 2, y: -0.3)
+            text(roomDepth, layer: .dimension, x: bounds.width + 0.3, y: bounds.height / 2, angle: 90)
         }
 
-        // WiFi sample points as CIRCLE entities
-        if !wifiSamples.isEmpty {
-            for sample in wifiSamples {
-                let x = tx(CGFloat(sample.position.x))
-                let y = ty(CGFloat(sample.position.z)) // Use z for 2D floor plan
-                let signalStrength = sample.rssi
-
-                // Determine color based on signal strength
-                let colorNumber: Int
-                let normalizedSignal = (Double(signalStrength) + 90) / 60.0 // 0 (poor) to 1 (excellent)
-                if normalizedSignal > 0.75 {
-                    colorNumber = 3 // Green (excellent)
-                } else if normalizedSignal > 0.5 {
-                    colorNumber = 4 // Cyan (good)
-                } else if normalizedSignal > 0.25 {
-                    colorNumber = 2 // Yellow (fair)
-                } else {
-                    colorNumber = 1 // Red (poor)
-                }
-
-                dxf += """
-                0
-                CIRCLE
-                8
-                WIFI
-                62
-                \(colorNumber)
-                10
-                \(x)
-                20
-                \(y)
-                40
-                0.1
-
-                """
+        for sample in wifiSamples where sample.position.x.isFinite && sample.position.z.isFinite {
+            let x = tx(CGFloat(sample.position.x))
+            let y = ty(CGFloat(sample.position.z))
+            let color: Int
+            switch sample.signalQuality {
+            case .excellent: color = 3
+            case .good: color = 2
+            case .fair: color = 30
+            case .poor: color = 1
             }
+            entity("CIRCLE", layer: sample.isSimulated == true ? .simulatedWiFi : .wifi)
+            dxf += "62\n\(color)\n100\nAcDbCircle\n10\n\(x)\n20\n\(y)\n40\n0.1\n"
         }
 
-        dxf += """
-        0
-        ENDSEC
-        0
-        EOF
-        """
-
-        return dxf
+        return dxf + "0\nENDSEC\n0\nEOF\n"
     }
 
     // MARK: - Export to File
 
-    /// Export floor plan to file and return URL
-    static func export(data: FloorPlanData, format: ExportFormat, includeDimensions: Bool = true) throws -> URL {
+    static func export(
+        data: FloorPlanData, format: ExportFormat, includeDimensions: Bool = true,
+        wifiSamples: [WiFiSample] = [], includeLabels: Bool = true
+    ) throws -> URL {
         let content: String
         switch format {
         case .svg:
-            content = exportToSVG(data: data, includeDimensions: includeDimensions)
+            content = exportToSVG(data: data, wifiSamples: wifiSamples, includeDimensions: includeDimensions, includeLabels: includeLabels)
         case .dxf:
-            content = exportToDXF(data: data, includeDimensions: includeDimensions)
+            content = exportToDXF(data: data, wifiSamples: wifiSamples, includeDimensions: includeDimensions, includeLabels: includeLabels)
         }
+        guard !content.isEmpty else { throw RoomCaptureError.noScanData }
 
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
-        let timestamp = dateFormatter.string(from: Date())
-
-        let fileName = "FloorPlan_\(timestamp).\(format.fileExtension)"
+        let fileName = "FloorPlan_\(UUID().uuidString).\(format.fileExtension)"
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-
         try content.write(to: fileURL, atomically: true, encoding: .utf8)
-
         return fileURL
+    }
+}
+
+private extension FloorPlanElement {
+    var layer: FloorPlanExporter.Layer {
+        switch type {
+        case .wall: return .wall
+        case .door: return .door
+        case .window: return .window
+        case .opening: return .opening
+        case .object: return .object
+        }
     }
 }

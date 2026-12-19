@@ -12,22 +12,18 @@ import simd
 // MARK: - Floor Plan Configuration
 
 enum FloorPlanConfig {
-    static let wallColor = UIColor.darkGray
-    static let doorColor = UIColor.systemBrown
-    static let windowColor = UIColor.systemBlue
-    static let objectColor = UIColor.systemOrange
-    static let openingColor = UIColor.lightGray
+    static let wallColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.86, green: 0.91, blue: 0.97, alpha: 1)
+            : UIColor(red: 0.10, green: 0.18, blue: 0.28, alpha: 1)
+    }
     static let backgroundColor = UIColor.systemBackground
-    static let dimensionColor = UIColor.secondaryLabel
+    static let accentColor = UIColor.systemBlue
 
-    static let wallThickness: CGFloat = 4.0
-    static let doorThickness: CGFloat = 2.0
-    static let windowThickness: CGFloat = 3.0
-    static let objectCornerRadius: CGFloat = 4.0
-
-    static let padding: CGFloat = 40.0
-    static let dimensionFontSize: CGFloat = 10.0
-    static let labelFontSize: CGFloat = 12.0
+    static let wallThickness: CGFloat = 5
+    static let padding: CGFloat = 46
+    static let dimensionFontSize: CGFloat = 12
+    static let labelFontSize: CGFloat = 11
 
     static let metersToPoints: CGFloat = 100.0 // Base scale: 1 meter = 100 points
 
@@ -37,7 +33,6 @@ enum FloorPlanConfig {
     static let wifiFairColor = UIColor.systemOrange
     static let wifiPoorColor = UIColor.systemRed
     static let wifiDotRadius: CGFloat = 15.0
-    static let wifiDotAlpha: CGFloat = 0.6
 }
 
 // MARK: - Floor Plan Element
@@ -47,6 +42,46 @@ struct FloorPlanElement: Codable {
     let rotation: CGFloat
     let type: ElementType
     let label: String?
+    // Earlier saved scans omit the extrusion height. IFC uses a default in that case.
+    var height: Float? = nil
+
+    var isDrawable: Bool {
+        let coordinates = [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, rotation]
+        return coordinates.allSatisfy { Float($0).isFinite }
+            && rect.size.width >= 0 && rect.size.height >= 0
+            && (rect.width > 0 || rect.height > 0)
+    }
+
+    /// Top-down X/Z coordinates. Surface depth may be zero for RoomPlan walls.
+    var planCorners: [CGPoint] {
+        let transform = CGAffineTransform(translationX: rect.midX, y: rect.midY).rotated(by: rotation)
+        let x = rect.width / 2
+        let y = rect.height / 2
+        return [
+            CGPoint(x: -x, y: -y), CGPoint(x: x, y: -y),
+            CGPoint(x: x, y: y), CGPoint(x: -x, y: y)
+        ].map { $0.applying(transform) }
+    }
+
+    static func surface(_ surface: CapturedRoom.Surface, type: ElementType) -> Self {
+        projected(transform: surface.transform, dimensions: surface.dimensions, type: type, label: nil)
+    }
+
+    static func projected(transform: simd_float4x4, dimensions: SIMD3<Float>, type: ElementType, label: String?) -> Self {
+        let center = transform.columns.3
+        return Self(
+            rect: CGRect(
+                x: CGFloat(center.x) - CGFloat(dimensions.x) / 2,
+                y: CGFloat(center.z) - CGFloat(dimensions.z) / 2,
+                width: CGFloat(dimensions.x),
+                height: CGFloat(dimensions.z)
+            ),
+            rotation: atan2(CGFloat(transform.columns.0.z), CGFloat(transform.columns.0.x)),
+            type: type,
+            label: label,
+            height: dimensions.y
+        )
+    }
 
     enum ElementType: Codable {
         case wall
@@ -93,6 +128,17 @@ struct FloorPlanData: Codable {
     let boundingBox: CGRect
     let roomDimensions: (width: Float, height: Float, depth: Float)
 
+    /// A single wall is a valid line even when one bounding dimension is zero.
+    var hasUsableGeometry: Bool {
+        let box = boundingBox
+        let coordinates = [box.origin.x, box.origin.y, box.size.width, box.size.height, box.maxX, box.maxY]
+        let dimensions = [roomDimensions.width, roomDimensions.depth, roomDimensions.height]
+        return !elements.isEmpty && elements.allSatisfy { $0.isDrawable }
+            && coordinates.allSatisfy { Float($0).isFinite }
+            && box.size.width >= 0 && box.size.height >= 0 && (box.width > 0 || box.height > 0)
+            && dimensions.allSatisfy { $0.isFinite && $0 >= 0 }
+    }
+
     enum CodingKeys: String, CodingKey {
         case elements, boundingBox, roomWidth, roomHeight, roomDepth
     }
@@ -106,7 +152,10 @@ struct FloorPlanData: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         elements = try container.decode([FloorPlanElement].self, forKey: .elements)
-        boundingBox = try container.decode(CGRect.self, forKey: .boundingBox)
+        // Older scans stored the bounds of unrotated elements. Refit their geometry
+        // in memory so the preview and every export use the same world coordinates.
+        let savedBounds = try container.decode(CGRect.self, forKey: .boundingBox)
+        boundingBox = elements.isEmpty ? savedBounds : Self.calculateBoundingBox(elements: elements)
         let width = try container.decode(Float.self, forKey: .roomWidth)
         let height = try container.decode(Float.self, forKey: .roomHeight)
         let depth = try container.decode(Float.self, forKey: .roomDepth)
@@ -123,120 +172,36 @@ struct FloorPlanData: Codable {
     }
 
     static func from(_ room: CapturedRoom) -> FloorPlanData {
-        var elements: [FloorPlanElement] = []
-
-        // Process walls
-        for wall in room.walls {
-            let element = FloorPlanElement(
-                rect: rectFrom(surface: wall),
-                rotation: rotationFrom(transform: wall.transform),
-                type: .wall,
-                label: nil
-            )
-            elements.append(element)
-        }
-
-        // Process doors
-        for door in room.doors {
-            let element = FloorPlanElement(
-                rect: rectFrom(surface: door),
-                rotation: rotationFrom(transform: door.transform),
-                type: .door,
-                label: nil
-            )
-            elements.append(element)
-        }
-
-        // Process windows
-        for window in room.windows {
-            let element = FloorPlanElement(
-                rect: rectFrom(surface: window),
-                rotation: rotationFrom(transform: window.transform),
-                type: .window,
-                label: nil
-            )
-            elements.append(element)
-        }
-
-        // Process openings
-        for opening in room.openings {
-            let element = FloorPlanElement(
-                rect: rectFrom(surface: opening),
-                rotation: rotationFrom(transform: opening.transform),
-                type: .opening,
-                label: nil
-            )
-            elements.append(element)
-        }
-
-        // Process objects
-        for object in room.objects {
-            let element = FloorPlanElement(
-                rect: rectFrom(object: object),
-                rotation: rotationFrom(transform: object.transform),
+        var elements = room.walls.map { FloorPlanElement.surface($0, type: .wall) }
+        elements += room.doors.map { .surface($0, type: .door) }
+        elements += room.windows.map { .surface($0, type: .window) }
+        elements += room.openings.map { .surface($0, type: .opening) }
+        elements += room.objects.map { object in
+            .projected(
+                transform: object.transform,
+                dimensions: object.dimensions,
                 type: .object(category: String(describing: object.category)),
                 label: labelFor(category: object.category)
             )
-            elements.append(element)
         }
 
-        let boundingBox = calculateBoundingBox(elements: elements)
-        let dimensions = RoomGeometry.getBoundingBox(from: room)
-
+        // A partially tracked item may have no measured extent yet.
+        elements.removeAll { !$0.isDrawable }
         return FloorPlanData(
             elements: elements,
-            boundingBox: boundingBox,
-            roomDimensions: dimensions
+            boundingBox: calculateBoundingBox(elements: elements),
+            roomDimensions: RoomGeometry.getBoundingBox(from: room)
         )
     }
 
-    private static func rectFrom(surface: any RoomPlanSurface) -> CGRect {
-        let position = surface.transform.columns.3
-        let dimensions = surface.dimensions
-
-        // Use X and Z for 2D floor plan (top-down view)
-        return CGRect(
-            x: CGFloat(position.x - dimensions.x / 2),
-            y: CGFloat(position.z - dimensions.z / 2),
-            width: CGFloat(dimensions.x),
-            height: CGFloat(dimensions.z)
-        )
-    }
-
-    private static func rectFrom(object: CapturedRoom.Object) -> CGRect {
-        let position = object.transform.columns.3
-        let dimensions = object.dimensions
-
-        return CGRect(
-            x: CGFloat(position.x - dimensions.x / 2),
-            y: CGFloat(position.z - dimensions.z / 2),
-            width: CGFloat(dimensions.x),
-            height: CGFloat(dimensions.z)
-        )
-    }
-
-    private static func rotationFrom(transform: simd_float4x4) -> CGFloat {
-        // Extract Y-axis rotation from transform matrix
-        let rotation = atan2(transform.columns.0.z, transform.columns.0.x)
-        return CGFloat(rotation)
-    }
-
-    private static func calculateBoundingBox(elements: [FloorPlanElement]) -> CGRect {
-        guard !elements.isEmpty else { return .zero }
-
-        var minX: CGFloat = .greatestFiniteMagnitude
-        var maxX: CGFloat = -.greatestFiniteMagnitude
-        var minY: CGFloat = .greatestFiniteMagnitude
-        var maxY: CGFloat = -.greatestFiniteMagnitude
-
-        for element in elements {
-            minX = min(minX, element.rect.minX)
-            maxX = max(maxX, element.rect.maxX)
-            minY = min(minY, element.rect.minY)
-            maxY = max(maxY, element.rect.maxY)
+    static func calculateBoundingBox(elements: [FloorPlanElement]) -> CGRect {
+        var bounds = CGRect.null
+        for element in elements where element.isDrawable {
+            for corner in element.planCorners {
+                bounds = bounds.union(CGRect(origin: corner, size: .zero))
+            }
         }
-
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        return bounds.isNull ? .zero : bounds
     }
 
     private static func labelFor(category: CapturedRoom.Object.Category) -> String {
@@ -261,15 +226,6 @@ struct FloorPlanData: Codable {
         }
     }
 }
-
-// MARK: - RoomPlan Surface Protocol
-
-private protocol RoomPlanSurface {
-    var transform: simd_float4x4 { get }
-    var dimensions: simd_float3 { get }
-}
-
-extension CapturedRoom.Surface: RoomPlanSurface {}
 
 // MARK: - Floor Plan View
 
@@ -315,6 +271,11 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
 
     private func setupView() {
         backgroundColor = FloorPlanConfig.backgroundColor
+        clipsToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = [.image, .allowsDirectInteraction]
+        accessibilityLabel = L10n.FloorPlan.title.localized
+        accessibilityHint = L10n.Viewer.floorPlanHint.localized
         contentMode = .redraw
         isUserInteractionEnabled = true
 
@@ -365,63 +326,66 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleRotation(_ gesture: UIRotationGestureRecognizer) {
-        switch gesture.state {
-        case .changed:
-            rotationAngle += gesture.rotation
-            gesture.rotation = 0.0
-            setNeedsDisplay()
-        case .began, .ended:
-            #if DEBUG
-            print("Rotation: \(rotationAngle * 180 / .pi)°")
-            #endif
-        default:
-            break
-        }
+        guard gesture.state == .changed else { return }
+        rotationAngle += gesture.rotation
+        gesture.rotation = 0
+        setNeedsDisplay()
     }
 
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
-        // Reset zoom, pan, and rotation
-        UIView.animate(withDuration: 0.3) {
-            self.zoomScale = 1.0
-            self.panOffset = .zero
-            self.rotationAngle = 0.0
-            self.setNeedsDisplay()
-        }
+        resetZoom()
     }
 
     // MARK: - Public Methods
 
-    func configure(with room: CapturedRoom) {
-        floorPlanData = FloorPlanData.from(room)
-        calculateTransform()
-        setNeedsDisplay()
+    /// Snapshots are independent of zoom, device pixel density and interface style.
+    static func pngData(
+        for data: FloorPlanData, size: CGSize = CGSize(width: 800, height: 800),
+        wifiSamples: [WiFiSample] = [], includeDimensions: Bool = true, includeLabels: Bool = true
+    ) throws -> Data {
+        guard data.hasUsableGeometry, size.width > 0, size.height > 0,
+              size.width.isFinite, size.height.isFinite else { throw RoomCaptureError.noScanData }
+        let canvas = FloorPlanView(frame: CGRect(origin: .zero, size: size))
+        canvas.overrideUserInterfaceStyle = .light
+        canvas.configure(with: data, wifiSamples: wifiSamples)
+        canvas.showDimensions = includeDimensions
+        canvas.showLabels = includeLabels
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(bounds: canvas.bounds, format: format)
+        return renderer.pngData { context in
+            canvas.traitCollection.performAsCurrent {
+                UIColor.white.setFill()
+                context.fill(canvas.bounds)
+                canvas.draw(canvas.bounds)
+            }
+        }
     }
 
-    func configure(with room: CapturedRoom, wifiSamples: [WiFiSample]) {
-        floorPlanData = FloorPlanData.from(room)
-        self.wifiSamples = wifiSamples
-        calculateTransform()
-        setNeedsDisplay()
+    func configure(with room: CapturedRoom, wifiSamples: [WiFiSample] = []) {
+        configure(with: FloorPlanData.from(room), wifiSamples: wifiSamples)
     }
 
     func configure(with data: FloorPlanData, wifiSamples: [WiFiSample]) {
         floorPlanData = data
-        self.wifiSamples = wifiSamples
+        let dimensions = data.roomDimensions
+        accessibilityValue = L10n.SavedRooms.dimensions.localized(dimensions.width, dimensions.depth)
+        setWifiSamples(wifiSamples)
+        resetZoom()
         calculateTransform()
-        setNeedsDisplay()
     }
 
     func setWifiSamples(_ samples: [WiFiSample]) {
-        self.wifiSamples = samples
+        wifiSamples = samples.filter { $0.position.x.isFinite && $0.position.z.isFinite && (-127...0).contains($0.rssi) }
         setNeedsDisplay()
     }
 
     func clear() {
         floorPlanData = nil
         wifiSamples = []
-        zoomScale = 1.0
-        panOffset = .zero
-        setNeedsDisplay()
+        accessibilityValue = nil
+        resetZoom()
     }
 
     func resetZoom() {
@@ -436,27 +400,16 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
     private func calculateTransform() {
         guard let data = floorPlanData else { return }
 
-        let availableWidth = bounds.width - FloorPlanConfig.padding * 2
-        let availableHeight = bounds.height - FloorPlanConfig.padding * 2
+        let padding = min(FloorPlanConfig.padding, min(bounds.width, bounds.height) / 5)
+        let availableWidth = bounds.width - 2 * padding
+        let availableHeight = bounds.height - 2 * padding
+        let box = data.boundingBox
+        guard availableWidth > 0, availableHeight > 0, !box.isInfinite, !box.isNull else { return }
 
-        guard availableWidth > 0, availableHeight > 0 else { return }
-
-        let boundingBox = data.boundingBox
-        guard boundingBox.width > 0, boundingBox.height > 0 else { return }
-
-        // Calculate scale to fit room in view
-        let scaleX = availableWidth / (boundingBox.width * FloorPlanConfig.metersToPoints)
-        let scaleY = availableHeight / (boundingBox.height * FloorPlanConfig.metersToPoints)
-        scale = min(scaleX, scaleY)
-
-        // Calculate offset to center room in view
-        let scaledWidth = boundingBox.width * FloorPlanConfig.metersToPoints * scale
-        let scaledHeight = boundingBox.height * FloorPlanConfig.metersToPoints * scale
-
-        offset = CGPoint(
-            x: FloorPlanConfig.padding + (availableWidth - scaledWidth) / 2 - boundingBox.minX * FloorPlanConfig.metersToPoints * scale,
-            y: FloorPlanConfig.padding + (availableHeight - scaledHeight) / 2 - boundingBox.minY * FloorPlanConfig.metersToPoints * scale
-        )
+        // Fit even a lone wall. Using a small lower bound avoids division by zero.
+        let pointsPerMeter = min(availableWidth / max(box.width, 0.01), availableHeight / max(box.height, 0.01))
+        scale = pointsPerMeter / FloorPlanConfig.metersToPoints
+        offset = CGPoint(x: bounds.midX - box.midX * pointsPerMeter, y: bounds.midY - box.midY * pointsPerMeter)
     }
 
     override func layoutSubviews() {
@@ -468,7 +421,7 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext(),
-              let data = floorPlanData else { return }
+              let data = floorPlanData, data.hasUsableGeometry else { return }
 
         context.saveGState()
 
@@ -478,24 +431,26 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
         context.scaleBy(x: zoomScale, y: zoomScale)
         context.translateBy(x: -bounds.midX, y: -bounds.midY)
 
+        drawGrid(in: context)
+
         // Draw WiFi heatmap first (behind floor plan)
         if showWifiHeatmap && !wifiSamples.isEmpty {
             drawWifiHeatmap(in: context)
         }
 
-        // Draw elements by type (walls first, then others on top)
+        // Draw elements by type so later strokes can cut openings into walls.
         let walls = data.elements.filter { if case .wall = $0.type { return true } else { return false } }
         let doors = data.elements.filter { if case .door = $0.type { return true } else { return false } }
         let windows = data.elements.filter { if case .window = $0.type { return true } else { return false } }
         let openings = data.elements.filter { if case .opening = $0.type { return true } else { return false } }
         let objects = data.elements.filter { if case .object = $0.type { return true } else { return false } }
 
-        // Draw in order: walls, openings, doors, windows, objects
+        // Keep architectural outlines on top of furniture that touches a wall.
+        objects.forEach { drawElement($0, in: context) }
         walls.forEach { drawElement($0, in: context) }
         openings.forEach { drawElement($0, in: context) }
         doors.forEach { drawElement($0, in: context) }
         windows.forEach { drawElement($0, in: context) }
-        objects.forEach { drawElement($0, in: context) }
 
         // Draw dimensions
         if showDimensions {
@@ -512,6 +467,25 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
         // Draw zoom/rotation indicator
         if zoomScale != 1.0 || rotationAngle != 0.0 {
             drawTransformIndicator(in: context)
+        }
+    }
+
+    // Subtle metric reference grid, drawn in the same space as the floor plan.
+    private func drawGrid(in context: CGContext) {
+        let meters = FloorPlanConfig.metersToPoints * scale
+        let step = pow(2, ceil(log2(22 / (meters * zoomScale)))) * meters
+        guard step.isFinite, step > 0 else { return }
+        let visible = context.boundingBoxOfClipPath
+        guard !visible.isInfinite, !visible.isNull else { return }
+        let startX = floor((visible.minX - offset.x) / step) * step + offset.x
+        let startY = floor((visible.minY - offset.y) / step) * step + offset.y
+        let dot = 1.4 / zoomScale
+        context.setFillColor(UIColor.secondaryLabel.withAlphaComponent(0.18).cgColor)
+        for row in 0...Int(ceil(visible.height / step)) {
+            for col in 0...Int(ceil(visible.width / step)) {
+                context.fillEllipse(in: CGRect(x: startX + CGFloat(col) * step, y: startY + CGFloat(row) * step,
+                                               width: dot, height: dot))
+            }
         }
     }
 
@@ -542,14 +516,13 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
         let screenMaxPoint = transformPoint(x: Float(maxX), z: Float(maxZ))
 
         // Calculate grid dimensions
-        let width = abs(screenMaxPoint.x - screenMinPoint.x)
-        let height = abs(screenMaxPoint.y - screenMinPoint.y)
+        let width = min(abs(screenMaxPoint.x - screenMinPoint.x), bounds.width)
+        let height = min(abs(screenMaxPoint.y - screenMinPoint.y), bounds.height)
 
         let cols = Int(width / gridSpacing) + 1
         let rows = Int(height / gridSpacing) + 1
 
         // Inverse Distance Weighting (IDW) interpolation
-        let power: Float = 2.0 // IDW power parameter
         let radius: Float = 2.0 // meters - influence radius
 
         for row in 0..<rows {
@@ -568,13 +541,9 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
                 for sample in wifiSamples {
                     let dx = worldX - sample.position.x
                     let dz = worldZ - sample.position.z
-                    let distance = sqrt(dx * dx + dz * dz)
-
-                    // Skip if too far
-                    if distance > radius { continue }
-
-                    // Calculate weight (closer = more influence)
-                    let weight = distance < 0.01 ? 1000.0 : 1.0 / pow(distance, power)
+                    let squaredDistance = dx * dx + dz * dz
+                    guard squaredDistance <= radius * radius else { continue }
+                    let weight = 1 / max(squaredDistance, 0.0001)
 
                     weightedSum += Float(sample.rssi) * weight
                     weightSum += weight
@@ -651,29 +620,26 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
 
     private func drawWifiLegend(in context: CGContext) {
         let legendX: CGFloat = 16
-        let legendY: CGFloat = bounds.height - 100
+        let legendY: CGFloat = 16
         let dotSize: CGFloat = 12
         let spacing: CGFloat = 20
 
         let items: [(String, UIColor)] = [
-            ("Excellent", FloorPlanConfig.wifiExcellentColor),
-            ("Good", FloorPlanConfig.wifiGoodColor),
-            ("Fair", FloorPlanConfig.wifiFairColor),
-            ("Poor", FloorPlanConfig.wifiPoorColor)
+            (L10n.WiFi.excellent.localized, FloorPlanConfig.wifiExcellentColor),
+            (L10n.WiFi.good.localized, FloorPlanConfig.wifiGoodColor),
+            (L10n.WiFi.fair.localized, FloorPlanConfig.wifiFairColor),
+            (L10n.WiFi.poor.localized, FloorPlanConfig.wifiPoorColor)
         ]
-
-        // Background
-        let bgRect = CGRect(x: legendX - 8, y: legendY - 8, width: 90, height: CGFloat(items.count) * spacing + 12)
-        context.setFillColor(UIColor.systemBackground.withAlphaComponent(0.9).cgColor)
-        context.fill(bgRect)
-        context.setStrokeColor(UIColor.separator.cgColor)
-        context.setLineWidth(0.5)
-        context.stroke(bgRect)
 
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 10),
+            .font: UIFont.systemFont(ofSize: 11, weight: .medium),
             .foregroundColor: UIColor.label
         ]
+        let labelWidth = items.map { $0.0.size(withAttributes: attributes).width }.max() ?? 0
+        let bgRect = CGRect(x: legendX - 8, y: legendY - 8, width: labelWidth + dotSize + 24,
+                            height: CGFloat(items.count) * spacing + 8)
+        UIColor.systemBackground.withAlphaComponent(0.92).setFill()
+        UIBezierPath(roundedRect: bgRect, cornerRadius: 10).fill()
 
         for (index, item) in items.enumerated() {
             let y = legendY + CGFloat(index) * spacing
@@ -724,6 +690,14 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
         case .wall:
             drawWall(rect: transformedRect, in: context)
         case .door:
+            // The scan doesn't indicate hinge handing. Draw a conventional swing
+            // toward the room interior so an exterior door isn't clipped.
+            let box = transformRect(floorPlanData?.boundingBox ?? .zero)
+            let inward = -(box.midX - center.x) * sin(element.rotation) + (box.midY - center.y) * cos(element.rotation)
+            if inward < 0 {
+                context.translateBy(x: 0, y: 2 * center.y)
+                context.scaleBy(x: 1, y: -1)
+            }
             drawDoor(rect: transformedRect, in: context)
         case .window:
             drawWindow(rect: transformedRect, in: context)
@@ -746,141 +720,155 @@ class FloorPlanView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func drawWall(rect: CGRect, in context: CGContext) {
+        var body = rect
+        if rect.width >= rect.height {
+            body.size.height = max(rect.height, FloorPlanConfig.wallThickness)
+            body.size.width += FloorPlanConfig.wallThickness
+        } else {
+            body.size.width = max(rect.width, FloorPlanConfig.wallThickness)
+            body.size.height += FloorPlanConfig.wallThickness
+        }
+        body.origin = CGPoint(x: rect.midX - body.width / 2, y: rect.midY - body.height / 2)
         context.setFillColor(FloorPlanConfig.wallColor.cgColor)
-        context.fill(rect)
+        context.fill(body)
+    }
+
+    private func clearWall(_ rect: CGRect, in context: CGContext) {
+        let depth = max(rect.height, FloorPlanConfig.wallThickness) + 2
+        context.setFillColor(FloorPlanConfig.backgroundColor.cgColor)
+        context.fill(CGRect(x: rect.minX, y: rect.midY - depth / 2, width: rect.width, height: depth))
     }
 
     private func drawDoor(rect: CGRect, in context: CGContext) {
-        context.setStrokeColor(FloorPlanConfig.doorColor.cgColor)
-        context.setLineWidth(FloorPlanConfig.doorThickness)
-
-        // Draw door as an arc (swing indicator)
-        let arcRect = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.width)
-        context.addArc(center: CGPoint(x: arcRect.minX, y: arcRect.midY),
-                       radius: rect.width,
-                       startAngle: -.pi / 2,
-                       endAngle: 0,
-                       clockwise: false)
+        clearWall(rect, in: context)
+        let hinge = CGPoint(x: rect.minX, y: rect.midY)
+        context.setStrokeColor(FloorPlanConfig.accentColor.cgColor)
+        context.setLineWidth(2)
+        context.move(to: hinge)
+        context.addLine(to: CGPoint(x: hinge.x, y: hinge.y + rect.width))
         context.strokePath()
+        context.setLineWidth(1)
+        context.setLineDash(phase: 0, lengths: [3, 2])
+        context.addArc(center: hinge, radius: rect.width, startAngle: 0, endAngle: .pi / 2, clockwise: false)
+        context.strokePath()
+    }
 
-        // Draw door line
+    private func drawWindow(rect: CGRect, in context: CGContext) {
+        clearWall(rect, in: context)
+        let depth = max(rect.height, FloorPlanConfig.wallThickness)
+        let frame = CGRect(x: rect.minX, y: rect.midY - depth / 2, width: rect.width, height: depth)
+        context.setStrokeColor(FloorPlanConfig.accentColor.cgColor)
+        context.setFillColor(FloorPlanConfig.accentColor.withAlphaComponent(0.12).cgColor)
+        context.fill(frame)
+        context.setLineWidth(1.4)
+        context.stroke(frame)
+        context.move(to: CGPoint(x: frame.midX, y: frame.minY))
+        context.addLine(to: CGPoint(x: frame.midX, y: frame.maxY))
+        context.strokePath()
+    }
+
+    private func drawOpening(rect: CGRect, in context: CGContext) {
+        clearWall(rect, in: context)
+        context.setStrokeColor(UIColor.secondaryLabel.cgColor)
+        context.setLineWidth(1)
+        context.setLineDash(phase: 0, lengths: [4, 4])
         context.move(to: CGPoint(x: rect.minX, y: rect.midY))
         context.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         context.strokePath()
     }
 
-    private func drawWindow(rect: CGRect, in context: CGContext) {
-        context.setStrokeColor(FloorPlanConfig.windowColor.cgColor)
-        context.setLineWidth(FloorPlanConfig.windowThickness)
-
-        // Draw window as double line
-        let inset: CGFloat = 2
-        context.stroke(rect)
-        context.stroke(rect.insetBy(dx: inset, dy: inset))
-    }
-
-    private func drawOpening(rect: CGRect, in context: CGContext) {
-        context.setStrokeColor(FloorPlanConfig.openingColor.cgColor)
-        context.setLineWidth(1.0)
-        context.setLineDash(phase: 0, lengths: [4, 4])
-        context.stroke(rect)
-        context.setLineDash(phase: 0, lengths: [])
-    }
-
     private func drawObject(rect: CGRect, category: String, label: String?, in context: CGContext) {
-        let color = colorFor(categoryString: category)
-        context.setFillColor(color.withAlphaComponent(0.3).cgColor)
-        context.setStrokeColor(color.cgColor)
-        context.setLineWidth(1.5)
+        let ink = FloorPlanConfig.wallColor
+        let radius = min(5, min(rect.width, rect.height) / 5)
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: radius)
+        FloorPlanConfig.backgroundColor.setFill()
+        path.fill()
+        ink.withAlphaComponent(0.08).setFill()
+        path.fill()
+        ink.withAlphaComponent(0.5).setStroke()
+        path.lineWidth = 1.1
+        path.stroke()
 
-        let path = UIBezierPath(roundedRect: rect, cornerRadius: FloorPlanConfig.objectCornerRadius)
-        context.addPath(path.cgPath)
-        context.drawPath(using: .fillStroke)
-
-        // Draw label
-        if showLabels, let label = label, rect.width > 20 {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: FloorPlanConfig.labelFontSize, weight: .medium),
-                .foregroundColor: color
-            ]
-            let size = label.size(withAttributes: attributes)
-            if size.width < rect.width - 4 {
-                let point = CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2)
-                label.draw(at: point, withAttributes: attributes)
+        // Architectural symbols are confined to the measured object footprint.
+        guard min(rect.width, rect.height) > 10 else { return }
+        let inset = rect.insetBy(dx: 3, dy: 3)
+        context.setLineWidth(0.8)
+        switch category.lowercased() {
+        case "bed":
+            let pillowWidth = (inset.width - 2) / 2
+            for x in [inset.minX, inset.midX + 1] {
+                let pillow = CGRect(x: x, y: inset.minY, width: pillowWidth, height: inset.height * 0.18)
+                UIBezierPath(roundedRect: pillow, cornerRadius: 2).stroke()
             }
-        }
-    }
-
-    private func colorFor(category: CapturedRoom.Object.Category) -> UIColor {
-        switch category {
-        case .bed, .sofa, .chair:
-            return .systemPurple
-        case .table:
-            return .systemBrown
-        case .storage, .refrigerator, .stove, .oven, .dishwasher, .washerDryer:
-            return .systemGray
-        case .sink, .toilet, .bathtub:
-            return .systemCyan
-        case .television:
-            return .systemIndigo
-        case .fireplace:
-            return .systemOrange
-        case .stairs:
-            return .systemYellow
-        @unknown default:
-            return FloorPlanConfig.objectColor
-        }
-    }
-
-    private func colorFor(categoryString: String) -> UIColor {
-        switch categoryString.lowercased() {
-        case let s where s.contains("bed"), let s where s.contains("sofa"), let s where s.contains("chair"):
-            return .systemPurple
-        case let s where s.contains("table"):
-            return .systemBrown
-        case let s where s.contains("storage"), let s where s.contains("refrigerator"), let s where s.contains("stove"),
-             let s where s.contains("oven"), let s where s.contains("dishwasher"), let s where s.contains("washer"):
-            return .systemGray
-        case let s where s.contains("sink"), let s where s.contains("toilet"), let s where s.contains("bathtub"):
-            return .systemCyan
-        case let s where s.contains("television"):
-            return .systemIndigo
-        case let s where s.contains("fireplace"):
-            return .systemOrange
-        case let s where s.contains("stairs"):
-            return .systemYellow
+            let seam = inset.minY + inset.height * 0.28
+            context.move(to: CGPoint(x: rect.minX, y: seam))
+            context.addLine(to: CGPoint(x: rect.maxX, y: seam))
+            context.strokePath()
+        case "sofa", "chair":
+            let seat = CGRect(x: inset.minX, y: inset.minY + inset.height * 0.2,
+                              width: inset.width, height: inset.height * 0.8)
+            UIBezierPath(roundedRect: seat, cornerRadius: 2).stroke()
+        case "sink", "bathtub":
+            UIBezierPath(roundedRect: inset, cornerRadius: min(inset.width, inset.height) / 3).stroke()
+        case "stairs":
+            for index in 1..<8 {
+                let y = rect.minY + rect.height * CGFloat(index) / 8
+                context.move(to: CGPoint(x: rect.minX, y: y))
+                context.addLine(to: CGPoint(x: rect.maxX, y: y))
+            }
+            context.strokePath()
         default:
-            return FloorPlanConfig.objectColor
+            break
         }
+
+        guard showLabels, let label else { return }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: FloorPlanConfig.labelFontSize, weight: .medium),
+            .foregroundColor: ink
+        ]
+        let size = label.size(withAttributes: attributes)
+        guard size.width <= rect.width - 8, size.height <= rect.height - 4 else { return }
+        // Keep labels upright even when RoomPlan or the user turns the room.
+        if context.ctm.a < 0 {
+            context.translateBy(x: 2 * rect.midX, y: 2 * rect.midY)
+            context.rotate(by: .pi)
+        }
+        let origin = CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2)
+        label.draw(at: origin, withAttributes: attributes)
     }
 
     private func drawDimensions(data: FloorPlanData, in context: CGContext) {
         let dims = data.roomDimensions
         guard dims.width > 0, dims.depth > 0 else { return }
-
-        let widthText = String(format: "%.2f m", dims.width)
-        let depthText = String(format: "%.2f m", dims.depth)
-
+        let box = transformRect(data.boundingBox)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: FloorPlanConfig.dimensionFontSize),
-            .foregroundColor: FloorPlanConfig.dimensionColor
+            .font: UIFont.monospacedDigitSystemFont(ofSize: FloorPlanConfig.dimensionFontSize, weight: .medium),
+            .foregroundColor: FloorPlanConfig.wallColor
         ]
 
-        // Draw width dimension at bottom
-        let widthSize = widthText.size(withAttributes: attributes)
-        let widthPoint = CGPoint(
-            x: bounds.midX - widthSize.width / 2,
-            y: bounds.maxY - FloorPlanConfig.padding / 2 - widthSize.height / 2
-        )
-        widthText.draw(at: widthPoint, withAttributes: attributes)
+        func dimension(_ length: Float, span: CGFloat, center: CGPoint, angle: CGFloat) {
+            let label = Measurement(value: Double(length), unit: UnitLength.meters)
+                .formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(2))))
+            let size = label.size(withAttributes: attributes)
+            context.saveGState()
+            context.translateBy(x: center.x, y: center.y)
+            context.rotate(by: angle)
+            context.setLineWidth(1)
+            context.setStrokeColor(UIColor.tertiaryLabel.cgColor)
+            for sign: CGFloat in [-1, 1] {
+                let x = sign * span / 2
+                context.move(to: CGPoint(x: x, y: -4))
+                context.addLine(to: CGPoint(x: x, y: 4))
+                context.move(to: CGPoint(x: x, y: 0))
+                context.addLine(to: CGPoint(x: sign * (size.width / 2 + 8), y: 0))
+            }
+            if span > size.width + 24 { context.strokePath() } else { context.beginPath() }
+            label.draw(at: CGPoint(x: -size.width / 2, y: -size.height / 2), withAttributes: attributes)
+            context.restoreGState()
+        }
 
-        // Draw depth dimension on right side
-        let depthSize = depthText.size(withAttributes: attributes)
-        context.saveGState()
-        context.translateBy(x: bounds.maxX - FloorPlanConfig.padding / 2, y: bounds.midY)
-        context.rotate(by: -.pi / 2)
-        depthText.draw(at: CGPoint(x: -depthSize.width / 2, y: -depthSize.height / 2), withAttributes: attributes)
-        context.restoreGState()
+        dimension(dims.width, span: box.width, center: CGPoint(x: box.midX, y: box.maxY + 23), angle: 0)
+        dimension(dims.depth, span: box.height, center: CGPoint(x: box.maxX + 23, y: box.midY), angle: -.pi / 2)
     }
 
     // MARK: - UIGestureRecognizerDelegate

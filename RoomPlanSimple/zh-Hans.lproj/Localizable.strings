@@ -19,9 +19,9 @@
 // MARK: - Home Screen
 "home.title" = "房间规划";
 "home.header" = "3D 房间扫描";
-"home.newScan.title" = "开始新扫描";
+"home.newScan.title" = "扫描房间";
 "home.newScan.subtitle" = "使用激光雷达扫描房间";
-"home.newScan.noLidar" = "需要激光雷达 • 可查看已保存房间";
+"home.newScan.noLidar" = "扫描需要配备激光雷达的设备。";
 "home.savedRooms.title" = "已保存房间";
 "home.savedRooms.subtitle" = "查看和管理您的扫描";
 "home.savedRooms.count" = "已保存 %d 个%@";
@@ -36,8 +36,8 @@
 // MARK: - Features List
 "feature.3dCapture.title" = "3D 房间捕捉";
 "feature.3dCapture.description" = "激光雷达驱动的房间扫描";
-"feature.wifiHeatmap.title" = "WiFi 热图";
-"feature.wifiHeatmap.description" = "追踪整个房间的信号强度";
+"feature.wifiHeatmap.title" = "Wi-Fi 模拟";
+"feature.wifiHeatmap.description" = "热力图模拟起点附近的路由器，不测量实际网络，也不使用定位服务。";
 "feature.photoCapture.title" = "照片捕捉";
 "feature.photoCapture.description" = "扫描时拍摄照片";
 "feature.export.title" = "多种导出格式";
@@ -49,7 +49,7 @@
 "scan.title" = "扫描中";
 "scan.preparing" = "准备相机...";
 "scan.instructions" = "将设备对准房间并缓慢移动";
-"scan.wifiTracking" = "WiFi 追踪";
+"scan.wifiTracking" = "Wi-Fi 模拟";
 "scan.photosTaken" = "%d 张照片";
 "scan.duration" = "时长：%@";
 "scan.done" = "完成";
@@ -109,16 +109,16 @@
 "viewer.mode.info" = "信息";
 "viewer.mode.3d" = "3D 模型";
 "viewer.mode.floorPlan" = "平面图";
-"viewer.mode.wifi" = "WiFi 热图";
+"viewer.mode.wifi" = "Wi-Fi 模拟";
 "viewer.mode.photos" = "照片";
 "viewer.export" = "导出";
 "viewer.noFloorPlan" = "平面图不可用";
 "viewer.no3DModel" = "3D 模型不可用";
 "viewer.noWifiData" = "此扫描无 WiFi 数据";
-"viewer.floorPlanHint" = "捏合缩放 • 拖动平移";
-"viewer.model3DHint" = "拖动旋转 • 捏合缩放 • 双指拖动平移";
+"viewer.floorPlanHint" = "双指缩放，轻点两下重置。";
+"viewer.model3DHint" = "拖动旋转，双指缩放。";
 "viewer.photosPlaceholder" = "扫描期间拍摄的照片";
-"viewer.wifiSamplesCount" = "WiFi 热图：已收集 %d 个样本";
+"viewer.wifiSamplesCount" = "模拟 Wi-Fi · %d 个点";
 "viewer.info.name" = "名称";
 "viewer.info.date" = "日期";
 "viewer.info.dimensions" = "尺寸";
@@ -154,10 +154,10 @@
 "export.chooseFormat" = "选择导出格式";
 "export.toICloud" = "导出到 iCloud 云盘";
 "export.allToICloud" = "全部导出到 iCloud 云盘";
-"export.toICloudMessage" = "所有已保存的房间将被复制到 iCloud 云盘，可在 Mac 的访达中查看。\n\n位置：iCloud 云盘 → RoomPlanExport";
+"export.toICloudMessage" = "将所有扫描、照片、备注和 Wi-Fi 模拟数据复制到 iCloud 云盘的 RoomPlanExport 文件夹？";
 "export.copyingToICloud" = "正在复制房间到 iCloud 云盘";
 "export.iCloudComplete" = "导出完成";
-"export.iCloudCompleteMessage" = "已导出 %d 个房间到：\niCloud 云盘 → RoomPlanExport\n\n文件将很快同步到您的 Mac。";
+"export.iCloudCompleteMessage" = "已将 %d 个房间复制到 RoomPlanExport 文件夹。";
 "export.tryAgain" = "重试";
 "export.pngImage" = "PNG 图片";
 "export.svgVector" = "SVG（矢量图形）";
@@ -175,8 +175,8 @@
 "settings.saving" = "保存";
 "settings.language" = "语言";
 "settings.about" = "关于";
-"settings.wifiTracking.title" = "默认启用 WiFi 追踪";
-"settings.wifiTracking.subtitle" = "开始扫描时自动启用 WiFi 信号追踪";
+"settings.wifiTracking.title" = "Wi-Fi 模拟";
+"settings.wifiTracking.subtitle" = "扫描时模拟覆盖范围，不测量实际信号。";
 "settings.autoSave.title" = "自动保存扫描";
 "settings.autoSave.subtitle" = "自动保存完成的扫描到您的资料库";
 "settings.icloud.title" = "iCloud 同步";
@@ -211,8 +211,7 @@
 "alert.scanningUnavailable" = "无法开始扫描 - 在故事板中找不到 RoomCaptureViewController";
 
 // MARK: - Permissions (Info.plist)
-"NSCameraUsageDescription" = "此应用需要访问您的相机以使用激光雷达扫描仪。这用于创建房间模型以进行规划。您的相机图像和激光雷达数据仅用于此目的，不会存储或共享。";
-"NSLocationWhenInUseUsageDescription" = "需要位置访问权限以在房间扫描期间追踪 WiFi 信号强度。这允许映射整个扫描空间的 WiFi 覆盖范围。您的位置数据仅在本地使用，不会共享。";
+"NSCameraUsageDescription" = "相机用于扫描房间和拍照。扫描和照片存储在本机，启用同步时存储在 iCloud 中。";
 
 // MARK: - Floor Plan
 "floorPlan.title" = "平面图";
@@ -223,15 +222,15 @@
 "floorPlan.error" = "生成平面图失败";
 
 // MARK: - WiFi Heatmap
-"wifi.title" = "WiFi 热图";
+"wifi.title" = "Wi-Fi 模拟";
 "wifi.signalStrength" = "信号强度";
 "wifi.excellent" = "极好";
 "wifi.good" = "良好";
 "wifi.fair" = "一般";
 "wifi.poor" = "较差";
 "wifi.noData" = "未收集 WiFi 数据";
-"wifi.trackingTitle" = "WiFi 信号追踪";
-"wifi.trackingMessage" = "为了在扫描期间追踪 WiFi 信号强度，此应用需要位置权限。这些数据仅存储在本地，不会共享。";
+"wifi.trackingTitle" = "Wi-Fi 模拟";
+"wifi.trackingMessage" = "热力图模拟起点附近的路由器，不测量实际网络，也不使用定位服务。";
 "wifi.enable" = "启用";
 "wifi.samples" = "%d 个样本";
 
@@ -239,8 +238,8 @@
 "onboarding.welcome" = "欢迎使用房间规划";
 "onboarding.feature1.title" = "3D 扫描房间";
 "onboarding.feature1.description" = "使用设备的激光雷达扫描仪创建任何房间的精确 3D 模型";
-"onboarding.feature2.title" = "追踪 WiFi 覆盖";
-"onboarding.feature2.description" = "映射 WiFi 信号强度以优化您的网络";
+"onboarding.feature2.title" = "Wi-Fi 模拟";
+"onboarding.feature2.description" = "热力图模拟起点附近的路由器，不测量实际网络，也不使用定位服务。";
 "onboarding.feature3.title" = "导出与分享";
 "onboarding.feature3.description" = "导出为多种格式，用于设计和规划软件";
 "onboarding.getStarted" = "开始使用";
@@ -262,21 +261,20 @@
 "roomType.livingRoom" = "客厅";
 "roomType.diningRoom" = "餐厅";
 "roomType.office" = "办公室";
-"roomType.unknown" = "未知";
-"export.complete" = "完整导出（所有数据）";
+"roomType.unknown" = "房间";
 
 // MARK: - 帮助内容
 "help.tips" = "专业提示";
-"help.gettingStarted.content" = "此应用使用您设备的LiDAR扫描仪创建精确的房间3D模型。\n\n扫描要求：\n• iPhone 12 Pro或更新机型\n• iPad Pro (2020或更新)\n• iOS 16.0或更高版本\n\n注意：您可以在任何设备上查看已保存的房间，即使没有LiDAR！使用iCloud在设备间同步房间。";
+"help.gettingStarted.content" = "扫描需要配备激光雷达且运行 iOS 或 iPadOS 18.6 及以上版本的 iPhone 或 iPad。没有激光雷达时，仍可查看示例房间和 iCloud 扫描。";
 "help.icloudSetup.content" = "启用iCloud同步以在所有设备上访问已保存的房间 - 即使是没有LiDAR的设备！\n\n如何启用：\n1. 前往设置（齿轮图标）\n2. 打开\"iCloud同步\"\n3. 您的房间将自动同步\n\n要求：\n• 在iOS设置中登录iCloud\n• 启用iCloud Drive\n• 互联网连接\n\n好处：\n• 从非LiDAR设备访问扫描\n• 自动备份您的扫描\n• 在iPhone和iPad间共享房间\n• 随处查看3D模型";
 "help.scanning.content" = "1. 在主屏幕点击\"开始新扫描\"\n2. 将设备对准房间的一个角落\n3. 沿着每面墙缓慢移动，保持墙面在视野内\n4. 扫描所有墙壁、窗户、门和开口\n5. 包括您想要捕捉的家具和物体\n6. 观看底部预览以查看进度\n7. 当房间看起来完整时点击\"完成\"\n\n获得最佳效果的提示：\n• 保持设备垂直\n• 缓慢稳定地移动\n• 确保良好照明\n• 每面墙至少扫描一次\n• 靠近您想捕捉的细节";
 "help.exporting.content" = "完成扫描后，您可以以多种格式导出：\n\n3D模型格式：\n• USDZ - 最适合Apple设备，AR快速查看\n• OBJ - 建模软件的通用3D格式\n• STL - 用于3D打印应用\n\n平面图格式：\n• PNG - 快速分享的图像\n• SVG - 图形设计的矢量格式\n• DXF - 建筑师/设计师的CAD格式\n\n导出步骤：\n1. 完成扫描或打开已保存的房间\n2. 点击导出按钮\n3. 选择格式\n4. 通过AirDrop、电子邮件分享或保存到文件\n\n所有测量数据都包含在导出文件中。";
 "help.feature.3d.title" = "3D房间捕捉";
 "help.feature.3d.description" = "使用LiDAR技术创建精确的3D模型。应用会自动检测墙壁、窗户、门和家具。";
-"help.feature.wifi.title" = "WiFi热图";
-"help.feature.wifi.description" = "扫描时启用WiFi追踪以创建信号强度热图。非常适合规划路由器位置。需要位置权限。";
+"help.feature.wifi.title" = "Wi-Fi 模拟";
+"help.feature.wifi.description" = "热力图模拟起点附近的路由器，不测量实际网络，也不使用定位服务。";
 "help.feature.photo.title" = "照片捕捉";
-"help.feature.photo.description" = "扫描时拍照以记录空间。照片与扫描一起保存并显示在平面图上。";
+"help.feature.photo.description" = "扫描时可拍照，之后在已保存的房间中查看。";
 "help.feature.export.title" = "多种导出格式";
 "help.feature.export.description" = "以多种格式导出扫描：\n• USDZ - AR/预览的3D模型\n• OBJ - CAD软件的3D模型\n• STL - 3D打印的3D模型\n• DXF - CAD平面图\n• SVG - 矢量平面图\n• PNG - 平面图图像";
 "help.feature.icloud.title" = "iCloud同步（可选）";
@@ -297,8 +295,8 @@
 "help.trouble.poorQuality.description" = "尝试这些修复：\n• 改善房间照明\n• 移动更慢\n• 靠近墙壁和物体\n• 多次扫描每面墙\n• 清除相机镜头上的障碍物";
 "help.trouble.disappeared.title" = "扫描消失";
 "help.trouble.disappeared.description" = "如果更新应用后扫描丢失：\n• 检查设置→iCloud同步\n• 扫描现在存储在Application Support中\n• 旧扫描可能在Documents文件夹中";
-"help.trouble.wifi.title" = "WiFi热图不工作";
-"help.trouble.wifi.description" = "WiFi追踪需要：\n• 位置权限（设置→隐私→定位服务）\n• 设备上启用WiFi\n• 连接到WiFi网络\n• 在扫描屏幕或设置中打开";
+"help.trouble.wifi.title" = "Wi-Fi 模拟如何工作？";
+"help.trouble.wifi.description" = "热力图模拟起点附近的路由器，不测量实际网络，也不使用定位服务。";
 
 // MARK: - Object Types
 "object.bed" = "床";
@@ -325,3 +323,23 @@
 
 // MARK: - Floor Plan Export
 "floorPlan.export" = "导出平面图";
+
+// MARK: - Library and viewer
+"home.example" = "示例房间";
+"home.library" = "我的房间";
+"home.all" = "全部";
+"home.scanGuide" = "如何扫描房间";
+"floorPlan.labels" = "标签";
+"stats.height" = "高度";
+"stats.wallArea" = "墙面面积";
+"stats.volume" = "体积";
+"stats.openingCount" = "开口";
+"scan.discardTitle" = "丢弃未保存的扫描？";
+"scan.discard" = "丢弃";
+"scan.photoFailed" = "无法保存照片";
+"library.notes" = "备注";
+"library.noResults" = "未找到匹配的房间";
+"viewer.reset" = "重置视图";
+"wifi.demo" = "模拟";
+"home.openFile" = "打开 USDZ 模型";
+"home.fileHint" = "从“文件”中预览 3D 模型。";

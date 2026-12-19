@@ -3,7 +3,7 @@
 //  RoomPlanSimple
 //
 //  Environment variable loader - reads from .env file (Linux backend style)
-//  This file is gitignored - create from Secrets.swift.example if missing
+//  Optional developer settings only. Room scanning does not depend on these.
 //
 
 import Foundation

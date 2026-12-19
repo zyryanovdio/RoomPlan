@@ -98,13 +98,14 @@ iOSInjectionProject/
 
 ## Environment variables and secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 # Note: Secrets.swift is the LOADER code and SHOULD be committed
 # Only .env files (containing actual secrets) are gitignored
 
 ## Local Xcode configuration (contains Team ID and Bundle Identifier)
 Configuration/Development.xcconfig
+Configuration/DevelopmentLocal.xcconfig
 
 ## Documentation files (generated)
 COMMIT_MESSAGE.txt
